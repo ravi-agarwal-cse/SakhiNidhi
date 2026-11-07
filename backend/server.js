@@ -12,9 +12,10 @@ dotenv.config();
 const PORT = process.env.PORT || 5000;
 const NODE_ENV = process.env.NODE_ENV || 'production';
 
-// Supabase configuration
+// Supabase configuration - Kept 100% private on server
 const SUPABASE_URL = (
   process.env.SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
   'https://yeqjeslifyxvnjxxkjps.supabase.co'
 ).replace(/\/+$/, '');
 
@@ -22,11 +23,15 @@ const SUPABASE_KEY = (
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_KEY ||
   process.env.SUPABASE_ANON_KEY ||
-  'REMOVED_SUPABASE_ANON_KEY'
+  ''
 ).trim();
 
+if (!SUPABASE_KEY) {
+  console.warn('⚠️ WARNING: SUPABASE_KEY / SUPABASE_SERVICE_ROLE_KEY is not set in environment variables! Sync operations will fail.');
+}
+
 // Initialize Supabase Client
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY || 'dummy_key_until_env_set', {
   auth: { persistSession: false }
 });
 
