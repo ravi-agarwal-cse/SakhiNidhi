@@ -3,6 +3,9 @@ vi.mock('../../mobile/src/services/nativeSpeechRecognition.js', () => ({
   ExpoSpeechRecognitionModule: {
     requestPermissionsAsync: vi.fn().mockResolvedValue({ granted: true }),
     addListener: vi.fn(),
+    getSpeechRecognitionServices: vi.fn().mockReturnValue([]),
+    getDefaultRecognitionService: vi.fn().mockReturnValue({ packageName: '' }),
+    isRecognitionAvailable: vi.fn().mockReturnValue(true),
     start: vi.fn(),
     stop: vi.fn()
   }
@@ -21,7 +24,8 @@ import ho from '../../mobile/src/i18n/ho.json';
 import unr from '../../mobile/src/i18n/unr.json';
 import {
   listenForVoiceCommand,
-  parseAppVoiceCommand
+  parseAppVoiceCommand,
+  resolveAndroidRecognitionService
 } from '../../mobile/src/services/voice.js';
 
 const dictionaries = { en, hi, sat, ho, unr };
@@ -32,6 +36,9 @@ beforeEach(() => {
   speechListeners.clear();
   delete globalThis.__SAKHINIDHI_NATIVE_STT__;
   ExpoSpeechRecognitionModule.requestPermissionsAsync.mockResolvedValue({ granted: true });
+  ExpoSpeechRecognitionModule.getSpeechRecognitionServices.mockReturnValue([]);
+  ExpoSpeechRecognitionModule.getDefaultRecognitionService.mockReturnValue({ packageName: '' });
+  ExpoSpeechRecognitionModule.isRecognitionAvailable.mockReturnValue(true);
   ExpoSpeechRecognitionModule.addListener.mockImplementation((event, listener) => {
     speechListeners.set(event, listener);
     return { remove: () => speechListeners.delete(event) };
@@ -104,6 +111,30 @@ describe('Tier 1: Mobile five-language UI and voice workflows', () => {
       command: { type: 'RECORD_SAVING', amount: 75, member: { id: 8 } }
     });
     expect(results).toHaveLength(1);
+  });
+
+  it('selects the device default speech service when it is visible to the app', () => {
+    const module = {
+      getSpeechRecognitionServices: () => [
+        'com.google.android.tts',
+        'com.google.android.googlequicksearchbox'
+      ],
+      getDefaultRecognitionService: () => ({
+        packageName: 'com.google.android.googlequicksearchbox'
+      })
+    };
+
+    expect(resolveAndroidRecognitionService(module))
+      .toBe('com.google.android.googlequicksearchbox');
+  });
+
+  it('falls back to an installed modern Android speech service if no default is listed', () => {
+    const module = {
+      getSpeechRecognitionServices: () => ['com.google.android.tts'],
+      getDefaultRecognitionService: () => ({ packageName: '' })
+    };
+
+    expect(resolveAndroidRecognitionService(module)).toBe('com.google.android.tts');
   });
 
   it('uses Android speech recognition and routes the recognized command', async () => {

@@ -327,7 +327,11 @@ function DocPicker({ label, hint, value, onPick, onClear, onDraw, t }) {
                 <Text style={styles.docBtnText}>{t('ckyc.screen_sign', { defaultValue: 'Draw signature' })}</Text>
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity style={styles.docBtn} onPress={() => onPick('camera')}>
+            <TouchableOpacity
+              style={styles.docBtn}
+              onPress={() => onPick('camera')}
+              suppressSpeechFeedback
+            >
               <Camera size={13} color="#165A3E" />
               <Text style={styles.docBtnText}>{t('ckyc.click_photo')}</Text>
             </TouchableOpacity>

@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { Platform } from 'react-native';
 import { play as playAudio } from './audio';
 import {
   olChikiToDevanagari,
@@ -9,6 +10,19 @@ import {
 } from './permissions';
 
 export { olChikiToDevanagari, sanitizeSpokenText };
+
+export function resolveAndroidRecognitionService(module) {
+  const services = module.getSpeechRecognitionServices?.() || [];
+  const defaultService = module.getDefaultRecognitionService?.()?.packageName;
+  const preferredServices = [
+    defaultService,
+    'com.google.android.tts',
+    'com.google.android.googlequicksearchbox',
+    'com.google.android.as',
+    'com.samsung.android.bixby.agent'
+  ];
+  return preferredServices.find((service) => service && services.includes(service));
+}
 
 /**
  * Normalizes Devanagari (०-९) and Ol Chiki (᱐-᱙) numerals to ASCII digits (0-9).
@@ -666,6 +680,22 @@ export async function listenForVoiceCommand({
       return denied;
     }
 
+    let androidRecognitionServicePackage;
+    if (Platform.OS === 'android') {
+      if (ExpoSpeechRecognitionModule.isRecognitionAvailable?.() === false) {
+        const unavailable = {
+          ok: false,
+          fallbackRequired: true,
+          reason: 'service_not_available'
+        };
+        onError?.(unavailable);
+        return unavailable;
+      }
+      androidRecognitionServicePackage = resolveAndroidRecognitionService(
+        ExpoSpeechRecognitionModule
+      );
+    }
+
     return await new Promise((resolve) => {
       let settled = false;
       let timeoutId;
@@ -752,7 +782,10 @@ export async function listenForVoiceCommand({
           lang: getTtsLocaleForLanguage(lang),
           interimResults: true,
           continuous: false,
-          maxAlternatives: 1
+          maxAlternatives: 1,
+          ...(androidRecognitionServicePackage
+            ? { androidRecognitionServicePackage }
+            : {})
         });
       } catch (error) {
         fail('stt_error', error);

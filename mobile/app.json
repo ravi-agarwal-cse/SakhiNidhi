@@ -68,7 +68,10 @@
           "microphonePermission": "SakhiNidhi uses the microphone for voice commands.",
           "speechRecognitionPermission": "SakhiNidhi converts speech into app commands.",
           "androidSpeechServicePackages": [
-            "com.google.android.googlequicksearchbox"
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.tts",
+            "com.google.android.as",
+            "com.samsung.android.bixby.agent"
           ]
         }
       ]

@@ -65,7 +65,13 @@ function VoiceNavigationButton({ navigation }) {
         await announceVoiceConfirmation({
           sound: 'error',
           haptic: 'error',
-          text: t('voice.mic_error', { defaultValue: 'Microphone is unavailable.' }),
+          text: t(result.reason === 'service_not_available'
+            ? 'voice.stt_unavailable_hint'
+            : 'voice.mic_error', {
+            defaultValue: result.reason === 'service_not_available'
+              ? 'Speech recognition is unavailable. Check that a speech service is installed and enabled.'
+              : 'Microphone is unavailable.'
+          }),
           lang: language
         });
         return;
