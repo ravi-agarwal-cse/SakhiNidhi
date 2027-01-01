@@ -45,7 +45,7 @@ jobs:
         run: npm --prefix server ci
 
       - name: Run website unit tests
-        run: npm test -- --exclude tests/e2e/**
+        run: npm test -- --exclude 'tests/e2e/**'
 
       - name: Run API unit and MongoDB integration tests
         run: npm run api:test
