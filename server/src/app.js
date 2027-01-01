@@ -13,6 +13,7 @@ export function createApp({ db, jwtSecret, encryptionKey, corsOrigins, io, authT
   const authenticate = createAuthMiddleware({ db, jwtSecret });
   const originSet = new Set(corsOrigins);
 
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(cors({

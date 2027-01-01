@@ -65,6 +65,28 @@ test('only explicitly enabled test mode bypasses sign-in rate limiting', async (
   assert.equal(protectedStatuses[300], 429);
 });
 
+test('production rate limiting accepts forwarded client IPs from the proxy', async (t) => {
+  const app = await startApp(false);
+  t.after(() => app.close());
+
+  const response = await fetch(`${app.origin}/api/auth/login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': '203.0.113.42'
+    },
+    body: JSON.stringify({
+      shgCode: '123456',
+      pin: '123456',
+      role: 'president',
+      roleId: 'president',
+      rolePassword: '12345678901234567890'
+    })
+  });
+
+  assert.equal(response.status, 401);
+});
+
 test('test mode bypasses account lockout without changing production behavior', async (t) => {
   const groupId = new ObjectId();
   const user = {
