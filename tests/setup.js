@@ -2,21 +2,19 @@ import 'fake-indexeddb/auto';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { resetMockDatabase } from './mocks/expo-sqlite.mock.js';
 import { clearMockStore } from './mocks/expo-secure-store.mock.js';
-import { resetSupabaseMock } from './mocks/supabase.mock.js';
+import { resetApiMock } from './mocks/api.mock.js';
 
-vi.stubEnv('VITE_SUPABASE_URL', 'https://test-project.supabase.co');
-vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'test-anon-key');
-vi.stubEnv('EXPO_PUBLIC_SUPABASE_URL', 'https://test-project.supabase.co');
-vi.stubEnv('EXPO_PUBLIC_SUPABASE_ANON_KEY', 'test-anon-key');
+vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:3000');
+vi.stubEnv('EXPO_PUBLIC_API_BASE_URL', 'http://localhost:3000');
 
-vi.mock('@supabase/supabase-js', async () => {
-  const mock = await import('./mocks/supabase.mock.js');
-  return { createClient: mock.createClient };
+vi.mock('../src/lib/api.js', async () => {
+  const mock = await import('./mocks/api.mock.js');
+  return mock;
 });
 
-vi.mock('../mobile/src/services/supabase.js', async () => {
-  const mock = await import('./mocks/supabase.mock.js');
-  return { supabase: mock.createClient(), isSupabaseConfigured: true };
+vi.mock('../mobile/src/services/api.js', async () => {
+  const mock = await import('./mocks/api.mock.js');
+  return mock;
 });
 
 // 1. Polyfill window, document, and navigator for node environment if missing
@@ -290,7 +288,7 @@ const cleanupAllState = () => {
   }
   resetMockDatabase();
   clearMockStore();
-  resetSupabaseMock();
+  resetApiMock();
 };
 
 beforeEach(() => {

@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { db } from '../../src/lib/db';
 import { syncNow, isSyncConfigured, setLocalDemoMode, subscribeSyncStatus, authorizeGroup, clearGroupAuthorization, getFinancialAccess } from '../../src/lib/sync';
-import { supabaseMockState } from '../mocks/supabase.mock.js';
+import { apiMockState } from '../mocks/api.mock.js';
 
 const serverTime = '2026-12-09T00:00:00.000Z';
 
 function mockSyncFetch(records = []) {
-  supabaseMockState.records = records;
-  return supabaseMockState.pushed;
+  apiMockState.records = records;
+  return apiMockState.pushed;
 }
 
 describe('Tier 1: Authenticated cross-device sync', () => {
@@ -29,14 +29,14 @@ describe('Tier 1: Authenticated cross-device sync', () => {
     navigator.onLine = true;
   });
 
-  it('uses the configured Supabase client for cloud sync', () => {
+  it('uses the configured MongoDB API for cloud sync', () => {
     expect(isSyncConfigured()).toBe(true);
   });
 
-  it('sends role credentials to join-group and stores the financial key only for privileged roles', async () => {
-    supabaseMockState.joinResult = {
-      email: 'shg-1-treasurer@sakhinidhi.invalid',
-      tokenHash: 'role-token-hash',
+  it('sends role credentials to the API and stores the financial key only for privileged roles', async () => {
+    apiMockState.loginResult = {
+      accessToken: 'role-access-token',
+      refreshToken: 'role-refresh-token',
       role: 'treasurer',
       financialKey: 'test-financial-key',
       group: {
@@ -55,20 +55,15 @@ describe('Tier 1: Authenticated cross-device sync', () => {
     const group = await authorizeGroup('123456', '123456', {
       role: 'treasurer',
       roleId: 'TREAS-1002',
-      rolePassword: 'Treasurer@2026'
+      rolePassword: 'test-treasurer-password'
     });
 
-    expect(supabaseMockState.invokeArgs).toMatchObject({
-      functionName: 'join-group',
-      options: {
-        body: {
-          shgCode: '123456',
-          pin: '123456',
-          role: 'treasurer',
-          roleId: 'TREAS-1002',
-          rolePassword: 'Treasurer@2026'
-        }
-      }
+    expect(apiMockState.loginArgs).toEqual({
+      shgCode: '123456',
+      pin: '123456',
+      role: 'treasurer',
+      roleId: 'TREAS-1002',
+      rolePassword: 'test-treasurer-password'
     });
     expect(group.role).toBe('treasurer');
     expect(group.canViewFinancials).toBe(true);
@@ -82,9 +77,9 @@ describe('Tier 1: Authenticated cross-device sync', () => {
   });
 
   it('never keeps a financial key when signing in as a normal member', async () => {
-    supabaseMockState.joinResult = {
-      email: 'shg-1-member@sakhinidhi.invalid',
-      tokenHash: 'member-token-hash',
+    apiMockState.loginResult = {
+      accessToken: 'member-access-token',
+      refreshToken: 'member-refresh-token',
       role: 'member',
       memberSyncId: 'member-1',
       financialKey: null,
@@ -106,7 +101,7 @@ describe('Tier 1: Authenticated cross-device sync', () => {
       memberName: 'Sita Hansda',
       memberPin: '112233'
     });
-    expect(supabaseMockState.invokeArgs.options.body).toEqual({
+    expect(apiMockState.loginArgs).toEqual({
       shgCode: '123456',
       pin: '123456',
       role: 'member',
@@ -139,12 +134,12 @@ describe('Tier 1: Authenticated cross-device sync', () => {
     unsubscribe();
   });
 
-  it('keeps local demo changes off Supabase', async () => {
+  it('keeps local demo changes off the API', async () => {
     setLocalDemoMode(true);
     try {
       const result = await syncNow();
       expect(result).toMatchObject({ success: false, demoMode: true });
-      expect(supabaseMockState.pushed).toHaveLength(0);
+      expect(apiMockState.pushed).toHaveLength(0);
     } finally {
       setLocalDemoMode(false);
     }

@@ -1,0 +1,57 @@
+name: Website and MongoDB API CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MONGODB_TEST_URI: mongodb://127.0.0.1:27017
+      VITE_API_BASE_URL: https://api.example.invalid
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+
+      - name: Install website dependencies
+        run: npm ci
+
+      - name: Install API dependencies
+        run: npm --prefix server ci
+
+      - name: Run website unit tests
+        run: npm test -- --exclude tests/e2e/**
+
+      - name: Run API unit and MongoDB integration tests
+        run: npm run api:test
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build authenticated website
+        run: npm run build:authenticated

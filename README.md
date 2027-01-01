@@ -39,7 +39,7 @@ SakhiNidhi is engineered specifically for tribal women Self-Help Group (SHG) tre
 
 - **Frontend:** React 19, Vite, Tailwind CSS (Mobile-First responsive tokens)
 - **Local Source of Truth (Offline):** Dexie.js (IndexedDB)
-- **Cloud Sync:** Supabase Auth, Postgres RLS, Realtime, and `@supabase/supabase-js` clients; Edge Function validates SHG ID/PIN
+- **Cloud Sync:** Standalone Node.js API, MongoDB, Argon2id authentication, Socket.IO change notifications, and ordered offline sync
 - **Mobile Packaging & OTA Updates:** `@capacitor/core`, `@capacitor/cli` (`capacitor.config.json`)
 - **PWA & Offline Service Worker:** `vite-plugin-pwa` with precache & runtime Google Font caching
 - **Internationalization:** `i18next` + `react-i18next`
@@ -54,43 +54,25 @@ SakhiNidhi is engineered specifically for tribal women Self-Help Group (SHG) tre
 
 ## 🚀 Quick Start (Local Setup)
 
+Requirements: Node.js 20.19+ and a MongoDB deployment that supports transactions (MongoDB Atlas or a replica set).
+
+1. Copy `.env.example` to `.env` and set `MONGODB_URI`, `JWT_SECRET` (at least 32 random bytes), and `DATA_ENCRYPTION_KEY` (64 hex characters). Generate two independent values with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. The API also reads `server/.env` for deployments where the root project is not present. Keep both files private.
+2. Set `VITE_API_BASE_URL` to the public API origin and list the website/mobile origins in `CORS_ORIGINS`. Android builds require an HTTPS API origin because cleartext network traffic is disabled; use a local HTTPS tunnel/reverse proxy during device development rather than a raw HTTP LAN address.
+3. Install and start the API and website:
+
 ```bash
-# 1. Clone repository
-git clone https://github.com/your-username/SakhiNidhi.git
-cd SakhiNidhi
-
-# 2. Install dependencies (Node 18+)
-npm install
-
-# 3. Run unit tests (Finance engine & Voice parser)
-npm test
-
-# 4. Start local development server
+npm ci
+npm --prefix server ci
+npm run api:start
+# In another terminal:
 npm run dev
-
-# 5. Build and preview installable PWA
-npm run build
-npm run preview
 ```
 
-Open `http://localhost:5173` in your browser.
-
-Opening `/app` in development starts the local demo automatically. The default web `npm run build` is also local-demo-only. Android release APKs from EAS (`preview`/`production`) and the GitHub Actions workflow require the SHG ID/PIN, the role step, and sync through Supabase. To build the authenticated web client, use `npm run build:authenticated`.
+Open `http://localhost:5173`. Use `npm test`, `npm run api:test`, and `npm run lint` for validation. The default web build is local-demo-only; `npm run build:authenticated` builds the API-connected client when `VITE_API_BASE_URL` is configured.
 
 ### Role login
 
-After entering the SHG ID and group PIN, the app asks how you are entering: **President**, **Treasurer**, **Sachiv**, or a **normal user**. President/Treasurer/Sachiv must then enter their own unique role ID and password. Demo credentials are not shown inside the app; the seeded values for evaluation are documented here only:
-
-| Role | Role ID | Password |
-| --- | --- | --- |
-| President | `PRES-1001` | `President@2026` |
-| Treasurer | `TREAS-1002` | `Treasurer@2026` |
-| Sachiv | `SACHIV-1003` | `Sachiv@2026` |
-| Normal user | — | only SHG ID `123456` + PIN `123456` |
-
-Only President, Treasurer, and Sachiv receive the group financial key. Members can read operational sync data, but member records and encrypted financial fields (CKYC document, Aadhaar/other document numbers, account numbers) stay unreadable on their devices. Name, phone, address, and pincode remain plaintext for offline lists and SMS.
-
-> These demo role IDs, passwords, and the `123456` group PIN are seeded for evaluation. Before using a real SHG, replace the PIN hash, role credential hashes, and the per-group financial key with your own values. The app bundle contains no role IDs or passwords.
+Group officers authenticate with their own role ID and password; members use their registered name and PIN. First-time group registration creates the SHG and its President account. Passwords and PINs are hashed with Argon2id on the API; clients store only session tokens in their platform's local storage. A privileged account receives the group's financial key after sign-in; member accounts do not.
 
 ---
 
@@ -109,37 +91,49 @@ The app automatically seeds a realistic 3-month history for instant demonstratio
 
 ---
 
-## ☁️ Cloud Sync & Supabase Setup (Optional)
+## ☁️ MongoDB API, seeding & existing-data import
 
-Authenticated web builds (`npm run build:authenticated`) and Android release builds sync directly with Supabase using `@supabase/supabase-js`. Configure web with `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` and mobile with `EXPO_PUBLIC_SUPABASE_URL`/`EXPO_PUBLIC_SUPABASE_ANON_KEY`. SHG ID/PIN verification is handled by the `join-group` Supabase Edge Function; all sync table access is restricted by authenticated, group-scoped RLS policies. Never expose a Supabase secret key through a `VITE_` or `EXPO_PUBLIC_` variable.
+The browser and mobile clients connect only to the standalone API (`VITE_API_BASE_URL` / `EXPO_PUBLIC_API_BASE_URL`). MongoDB credentials, JWT signing key, encryption key, and seed account passwords are server-only. The API stores password/PIN hashes using Argon2id, uses rotating refresh sessions, enforces group/role scopes, and broadcasts change notifications over Socket.IO. Offline changes remain queued locally and are replayed with stable sync IDs.
 
-1. Create a project at [Supabase](https://supabase.com/).
-2. In the Supabase SQL Editor, run `supabase_schema.sql`, then apply the migrations in strict date order:
-   - `supabase_migrations/20261206_group_sync.sql`
-   - `supabase_migrations/20261207_sync_realtime.sql`
-   - `supabase_migrations/20261209_direct_supabase_access.sql`
-   - `supabase_migrations/20261213_role_login_financial_encryption.sql`
-   - `supabase_migrations/20261214_member_scoped_access.sql`
-   - `supabase_migrations/20261220_member_roster_role_and_realtime.sql`
-   - `supabase_migrations/20261227_member_self_ckyc_and_realtime.sql`
-   - `supabase_migrations/20261231_role_hierarchy_and_credentials.sql`
-3. Deploy the Edge Function using the Supabase CLI:
-   ```bash
-   supabase functions deploy join-group
-   ```
-   The role migration seeds the demo SHG (`123456`/`123456`) with a salted PIN hash, the per-group financial key, and the three role credentials above. The member-scoped migration adds per-member PIN credentials and row-level access; after applying it, President devices must sync each member and set a personal PIN before that member can sign in. Optional environment fallbacks remain available for a custom group:
-   ```bash
-   supabase secrets set SHG_JOIN_CODE=123456 SHG_DATABASE_GROUP_ID=1 SHG_JOIN_PIN=<private-6-to-12-digit-pin>
-   ```
-   The Supabase project URL, anon key, and service-role key are provided to the function by the Supabase runtime. Never put the service-role key or SHG PIN in a client environment file.
-4. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-5. For mobile development, set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `mobile/.env`. The root `.env` is not uploaded to EAS/GitHub Actions, and unprefixed `SUPABASE_URL`/`SUPABASE_PUBLISHABLE_KEY` values are not automatically used by mobile builds. Add the public values to EAS `preview` and `production` environments, and as repository Actions **variables** with those exact `EXPO_PUBLIC_...` names; the GitHub APK workflow stops if either is missing.
+To seed the approved sample group, set `SEED_GROUP_CODE`, `SEED_GROUP_PIN`, `SEED_MEMBER_PIN`, and the President/Treasurer/Sachiv login IDs and passwords in `.env`, then run:
 
-Only the anon/publishable key is shipped to clients. Supabase Auth sessions and RLS enforce group and member access; normal members receive their own financial records and a separate names-only roster (and may upload only their own unverified CKYC record), while President, Treasurer, and Sachiv retain group financial access. Role management follows a strict hierarchy: **President** can add/manage Treasurer, Sachiv, and Members (and set Treasurer/Sachiv login credentials + Member PINs); **Treasurer** can add/manage Sachiv and Members (and set Sachiv login credentials + Member PINs); **Sachiv** can add normal Members and set Member PINs. Keep the service-role key server-side in Supabase's secret store. The group PIN, role passwords, and member PINs are stored only as salted SHA-256 hashes, and the financial key is issued only to privileged roles by the `join-group` function after verification.
+```bash
+npm run db:seed
+```
+
+The idempotent seed creates 10 members, 12 weekly meetings, 120 attendance rows, 108 savings rows, 4 loans, 7 repayments, 1 fine, 1 audit event, and four user accounts (President, Treasurer, Sachiv, and one member). It contains no identity-document or bank-account data. Seed credentials have no defaults: provide unique production-safe values, and never commit `.env`.
+
+To migrate one existing group, run this one-time query in the former project's SQL editor, replacing `123` with the numeric group ID:
+
+```sql
+SELECT jsonb_build_object(
+  'groups', COALESCE((SELECT jsonb_agg(to_jsonb(g)) FROM public.groups g WHERE g.id = 123), '[]'::jsonb),
+  'sync_records', COALESCE((SELECT jsonb_agg(to_jsonb(s)) FROM public.sync_records s WHERE s.group_id = 123), '[]'::jsonb)
+) AS export;
+```
+
+Save the returned JSON value as a local file outside the repository. It contains private group and member data; keep it protected and delete it after verifying the import. Set `MIGRATION_GROUP_ID`, `MIGRATION_GROUP_PIN`, `MIGRATION_PRESIDENT_LOGIN_ID`, and `MIGRATION_PRESIDENT_PASSWORD`, then run:
+
+```bash
+npm run db:import -- path/to/supabase-export.json
+```
+
+Import is scoped to one group per run and idempotent. Include the group's `financial_key` when the export contains encrypted member fields; the importer stops rather than silently making that data unreadable. Legacy credentials are not imported—set new credentials for the President and have officers reset other accounts. No live Supabase data is transferred automatically; export it first and verify the imported record counts.
 
 ---
 
-## 🚢 Deployment on Vercel (100% Free)
+## ☁️ Deploy the MongoDB API to Render
+
+The root [`render.yaml`](./render.yaml) defines a Render Blueprint for the API. After pushing `main` to GitHub:
+
+1. In Render, choose **New → Blueprint**, connect this GitHub repository, and select the `main` branch. Render reads `render.yaml`, installs `server/package-lock.json`, and deploys the API as `sakhinidhi-api` in Singapore. Later pushes to `main` automatically redeploy it.
+2. When prompted for environment values, enter `MONGODB_URI` for the same MongoDB cluster and `MONGODB_DATABASE` used by the local seed. Set `DATA_ENCRYPTION_KEY` to the exact same value as the local key so existing financial records remain readable. Set `CORS_ORIGINS` to the deployed website's exact origin(s), comma-separated with no trailing slash. Render generates `JWT_SECRET`.
+3. In MongoDB Atlas, allow network connections from the Render service's outbound IP addresses. Find them in the Render service's settings and add them to Atlas **Network Access**. Do not expose MongoDB credentials in GitHub, the website, or the APK.
+4. Wait for the Render service health check to pass at `https://sakhinidhi-api.onrender.com/health`. If Render assigns a different hostname, set the repository Actions variable `EXPO_PUBLIC_API_BASE_URL` to that HTTPS API origin.
+
+The Android GitHub Actions build defaults to `https://sakhinidhi-api.onrender.com`; the optional `EXPO_PUBLIC_API_BASE_URL` repository variable overrides it. APKs contain only the public API URL, never MongoDB or API signing/encryption secrets. Free Render instances can sleep when idle and may take time to respond to the first request.
+
+## 🚢 Deploy the website on Vercel
 
 1. Push your repository to GitHub:
    ```bash
@@ -153,16 +147,14 @@ Only the anon/publishable key is shipped to clients. Supabase Auth sessions and 
 2. Go to [Vercel](https://vercel.com/) and click **"Add New Project"**.
 3. Import your GitHub repository.
 4. Framework preset: **Vite** (Root Directory: `./`).
-5. Click **Deploy**. Your app will be live with full HTTPS (e.g. `https://sakhinidhi.vercel.app`).
+5. Configure `VITE_API_BASE_URL` to the Render API origin in the Vercel project. Add the Vercel site origin to the Render service's `CORS_ORIGINS`; never add `MONGODB_URI`, `JWT_SECRET`, or `DATA_ENCRYPTION_KEY` to Vite-prefixed variables.
 
 ---
 
 ## 📱 Generating Downloadable Android APK & Over-The-Air (OTA) Updates
 
-### Option A: Direct Download (Ready Right Now)
-A binary Android APK package is pre-built and placed at:
-- `public/downloads/sakhinidhi.apk`
-- Any visitor clicking **"Download APK"** on the website downloads this binary Android package directly.
+### Option A: GitHub Actions Android build
+Push changes to `main` that include `mobile/**`, `render.yaml`, or the Android workflow to build the APK and AAB. After the workflow succeeds, the APK is published at `public/downloads/sakhinidhi.apk` and both artifacts are available from the GitHub Actions run. The first deployment has no APK download until this build completes.
 
 ### Option B: Cloud Build with PWABuilder (Zero Local Tools)
 1. Open [PWABuilder](https://www.pwabuilder.com/) in your browser.

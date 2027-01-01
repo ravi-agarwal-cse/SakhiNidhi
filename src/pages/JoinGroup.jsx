@@ -12,7 +12,7 @@ import {
   Users,
   Wallet
 } from 'lucide-react';
-import { authorizeGroup, syncNow } from '../lib/sync';
+import { authorizeGroup, registerNewGroup, syncNow } from '../lib/sync';
 import { changeAppLanguage } from '../i18n/i18n';
 import {
   ROLE_OPTIONS,
@@ -45,6 +45,9 @@ export default function JoinGroup({ onComplete }) {
   const [memberName, setMemberName] = useState('');
   const [memberPin, setMemberPin] = useState('');
   const [authorizedGroup, setAuthorizedGroup] = useState(null);
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [village, setVillage] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -122,6 +125,33 @@ export default function JoinGroup({ onComplete }) {
     }
   };
 
+  const handleRegister = async (event) => {
+    event.preventDefault();
+    if (loading) return;
+    if (!groupName.trim() || !roleId.trim() || rolePassword.length < 12 || !/^\d{6,12}$/.test(pin)) {
+      setError('Enter the group name, a 6-12 digit group PIN, President login ID, and a password of at least 12 characters.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const group = await registerNewGroup({
+        name: groupName.trim(),
+        village: village.trim(),
+        groupPin: pin,
+        presidentLoginId: roleId.trim(),
+        presidentPassword: rolePassword
+      });
+      const result = await syncNow();
+      if (!result.success) throw new Error(result.error || result.reason || 'Could not sync the new group.');
+      onComplete(group);
+    } catch (registrationError) {
+      setError(registrationError.message || 'Could not create the SHG. Check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const roleLabel = (option) => (
     i18n.language?.startsWith('hi') ? option.nativeLabel : option.label
   );
@@ -141,7 +171,36 @@ export default function JoinGroup({ onComplete }) {
           </p>
         </div>
 
-        {step === 1 ? (
+        {isRegistering ? (
+          <form onSubmit={handleRegister} className="space-y-3">
+            <p className="text-sm leading-6 text-slate-600">Create an SHG and its first President account. The API will generate a six-digit SHG ID.</p>
+            <label className="block">
+              <span className="mb-1 block text-sm font-extrabold text-slate-700">SHG name</span>
+              <input value={groupName} onChange={(event) => setGroupName(event.target.value)} maxLength={120} autoComplete="organization" className="min-h-12 w-full rounded-xl border-2 border-slate-200 px-4 focus:border-[#165A3E] focus:outline-none" />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm font-extrabold text-slate-700">Village (optional)</span>
+              <input value={village} onChange={(event) => setVillage(event.target.value)} maxLength={120} autoComplete="address-level2" className="min-h-12 w-full rounded-xl border-2 border-slate-200 px-4 focus:border-[#165A3E] focus:outline-none" />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm font-extrabold text-slate-700">Choose group PIN (6-12 digits)</span>
+              <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} className="min-h-12 w-full rounded-xl border-2 border-slate-200 px-4 focus:border-[#165A3E] focus:outline-none" />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm font-extrabold text-slate-700">President login ID</span>
+              <input value={roleId} onChange={(event) => setRoleId(event.target.value)} autoComplete="username" maxLength={80} className="min-h-12 w-full rounded-xl border-2 border-slate-200 px-4 focus:border-[#165A3E] focus:outline-none" />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm font-extrabold text-slate-700">President password (12+ characters)</span>
+              <input type="password" value={rolePassword} onChange={(event) => setRolePassword(event.target.value)} autoComplete="new-password" maxLength={256} className="min-h-12 w-full rounded-xl border-2 border-slate-200 px-4 focus:border-[#165A3E] focus:outline-none" />
+            </label>
+            {error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p> : null}
+            <button type="submit" disabled={loading} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#165A3E] px-4 font-extrabold text-white disabled:opacity-60">
+              {loading ? 'Creating SHG...' : 'Create SHG'}
+            </button>
+            <button type="button" onClick={() => { setIsRegistering(false); setError(''); }} className="w-full text-center text-sm font-bold text-slate-500">Back to SHG login</button>
+          </form>
+        ) : step === 1 ? (
           <div className="space-y-2">
             {LANGUAGES.map((language) => (
               <button
@@ -209,6 +268,9 @@ export default function JoinGroup({ onComplete }) {
             </button>
             <button type="button" onClick={() => setStep(1)} className="w-full text-center text-sm font-bold text-slate-500">
               {t('common.back', { defaultValue: 'Back' })}
+            </button>
+            <button type="button" onClick={() => { setIsRegistering(true); setError(''); }} className="w-full text-center text-sm font-bold text-[#165A3E]">
+              Create a new SHG
             </button>
           </form>
         ) : (

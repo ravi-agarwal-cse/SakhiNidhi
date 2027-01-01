@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   ActivityIndicator,
   ScrollView,
   StyleSheet,
@@ -25,7 +26,8 @@ import { colors } from '../theme/colors';
 import { changeAppLanguage, LANGUAGE_OPTIONS, normalizeLanguageCode } from '../i18n';
 import {
   clearSharedGroupAuthorization,
-  joinSharedGroup
+  joinSharedGroup,
+  registerSharedGroup
 } from '../services/sync';
 import {
   ROLE_OPTIONS
@@ -50,6 +52,9 @@ export default function JoinGroupScreen({ onJoined }) {
   const [memberName, setMemberName] = useState('');
   const [memberPin, setMemberPin] = useState('');
   const [authorizedGroup, setAuthorizedGroup] = useState(null);
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [village, setVillage] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -132,6 +137,31 @@ export default function JoinGroupScreen({ onJoined }) {
     }
   };
 
+  const handleRegister = async () => {
+    if (loading) return;
+    if (!groupName.trim() || !roleId.trim() || rolePassword.length < 12 || !/^\d{6,12}$/.test(pin)) {
+      setError('Enter the group name, a 6-12 digit group PIN, President login ID, and a password of at least 12 characters.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const group = await registerSharedGroup({
+        name: groupName.trim(),
+        village: village.trim(),
+        groupPin: pin,
+        presidentLoginId: roleId.trim(),
+        presidentPassword: rolePassword
+      });
+      Alert.alert('SHG created', `Your SHG ID is ${group.shgCode}. Share it only with trusted members.`);
+      onJoined(group);
+    } catch (registrationError) {
+      setError(registrationError?.message || 'Could not create the SHG. Check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const currentLanguage = normalizeLanguageCode(i18n.language);
   const roleLabel = (option) => (
     currentLanguage === 'hi' ? option.nativeLabel : option.label
@@ -156,7 +186,42 @@ export default function JoinGroupScreen({ onJoined }) {
                 : t('groupJoin.chooseRole', { defaultValue: 'How are you entering?' })}
           </Text>
 
-          {step === 1 ? (
+          {isRegistering ? (
+            <>
+              <Text style={styles.description}>Create an SHG and its first President account. A six-digit SHG ID will be generated.</Text>
+              <Text style={styles.label}>SHG name</Text>
+              <TextInput value={groupName} onChangeText={setGroupName} maxLength={120} autoCapitalize="words" editable={!loading} style={styles.input} />
+              <Text style={styles.label}>Village (optional)</Text>
+              <TextInput value={village} onChangeText={setVillage} maxLength={120} editable={!loading} style={styles.input} />
+              <Text style={styles.label}>Choose group PIN (6-12 digits)</Text>
+              <View style={styles.pinInputWrap}>
+                <LockKeyhole size={18} color={colors.textMuted} />
+                <TextInput
+                  value={pin}
+                  onChangeText={(value) => setPin(value.replace(/\D/g, '').slice(0, 12))}
+                  keyboardType="number-pad"
+                  secureTextEntry
+                  maxLength={12}
+                  editable={!loading}
+                  style={styles.pinInput}
+                />
+              </View>
+              <Text style={styles.label}>President login ID</Text>
+              <TextInput value={roleId} onChangeText={setRoleId} autoCapitalize="none" autoCorrect={false} maxLength={80} editable={!loading} style={styles.input} />
+              <Text style={styles.label}>President password (12+ characters)</Text>
+              <View style={styles.pinInputWrap}>
+                <LockKeyhole size={18} color={colors.textMuted} />
+                <TextInput value={rolePassword} onChangeText={setRolePassword} secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={256} editable={!loading} style={styles.pinInput} />
+              </View>
+              {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+              <TouchableOpacity onPress={handleRegister} disabled={loading} style={[styles.joinButton, loading && styles.disabled]}>
+                {loading ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.joinText}>Create SHG</Text>}
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => { setIsRegistering(false); setError(''); }} style={styles.backButton}>
+                <Text style={styles.backText}>Back to SHG login</Text>
+              </TouchableOpacity>
+            </>
+          ) : step === 1 ? (
             <View style={styles.languageList}>
               {LANGUAGE_OPTIONS.map((language) => {
                 const active = language.code === currentLanguage;
@@ -222,6 +287,9 @@ export default function JoinGroupScreen({ onJoined }) {
               </TouchableOpacity>
               <TouchableOpacity onPress={() => setStep(1)} style={styles.backButton}>
                 <Text style={styles.backText}>{t('common.back', { defaultValue: 'Back' })}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => { setIsRegistering(true); setError(''); }} style={styles.backButton}>
+                <Text style={[styles.backText, { color: colors.primary }]}>Create a new SHG</Text>
               </TouchableOpacity>
             </>
           ) : (

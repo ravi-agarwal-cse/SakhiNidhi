@@ -1,5 +1,7 @@
 # SakhiNidhi System Audit Report: Comprehensive M1–M7 Overhaul
 
+> **Historical report:** This document describes the November 2026 Supabase-era baseline and is not a current implementation or verification report. The MongoDB/API architecture and current setup are documented in `README.md` and `SECURITY.md`; re-run the listed checks before relying on any historical pass claims.
+
 **Date**: 2026-11-24  
 **Project**: SakhiNidhi (Dual-Client: Web & Mobile)  
 **Target Repository**: `d:\SakhiNidhi`  
@@ -43,7 +45,7 @@ A comprehensive multi-agent overhaul and forensic audit was conducted on **Sakhi
    - *Severity*: HIGH
    - *Observation*: Committed fallback string `https://yeqjeslifyxvnjxxkjps.supabase.co` and service role / anon JWT tokens in backend serverless function.
    - *Root Cause*: Early prototyping shortcuts leaving hardcoded fallbacks if environment variables were not defined.
-   - *Remediation*: Purged fallback strings. Enforced strict validation of `process.env.SUPABASE_URL` and `process.env.SUPABASE_SERVICE_ROLE_KEY`. Function immediately aborts and returns HTTP 503 (`Service Unavailable`) with structured JSON if unconfigured.
+   - *Remediation*: Purged fallback strings and required server-side configuration in the retired function, which returned HTTP 503 when unconfigured.
    - *Verification*: `Select-String -Path api\sync.js -Pattern "yeqjeslifyxvnjxxkjps"` returns 0 matches.
 
 2. **SEC-02 (`backend/server.js:19,34`) — Hardcoded Supabase Credentials in Express Server**

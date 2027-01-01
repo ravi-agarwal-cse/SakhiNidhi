@@ -1,11 +1,18 @@
 import { getDatabase, getAppSetting, setAppSetting, subscribeLocalDbMutations } from './db';
 import { deleteSecret, getSecret, saveSecret } from './secureStorage';
 import * as FileSystem from 'expo-file-system';
-import { isSupabaseConfigured, supabase } from './supabase';
+import {
+  apiRequest,
+  hasApiSession,
+  isApiConfigured,
+  loginGroup,
+  logoutApiSession,
+  registerGroup as registerApiGroup,
+  subscribeApiChanges
+} from './api';
 import { protectMemberPayload, unprotectMemberPayload } from './financeCrypto';
 import { normalizeRole } from '../constants/demoAccess';
 
-const GROUP_SYNC_ID = 'group:123456';
 const LOCAL_GROUP_ID = 1;
 const FINANCIAL_MEMBER_COLUMNS = [
   'aadhaar_number',
@@ -43,7 +50,6 @@ let syncRequested = false;
 let localDemoMode = false;
 let mobileSyncActive = false;
 let mobileRealtimeTimer = null;
-let mobileRealtimeAvailable = false;
 let mobileRealtimeChannel = null;
 let mobileUnauthorizedCallback = null;
 let mobileMutationUnsub = null;
@@ -171,23 +177,7 @@ export async function clearUnverifiedMemberCache() {
 }
 
 async function refreshMemberNameRoster(db, groupId, selfMemberSyncId) {
-  let { data: roster, error } = await supabase
-    .from('member_roster')
-    .select('sync_id,name,role,active,updated_at')
-    .eq('group_id', groupId)
-    .eq('active', true)
-    .order('name', { ascending: true });
-  if (error && /role/i.test(error.message || '')) {
-    const fallback = await supabase
-      .from('member_roster')
-      .select('sync_id,name,active,updated_at')
-      .eq('group_id', groupId)
-      .eq('active', true)
-      .order('name', { ascending: true });
-    roster = fallback.data;
-    error = fallback.error;
-  }
-  if (error) throw new Error(error.message || 'Unable to load the member name list.');
+  const { members: roster } = await apiRequest('/api/sync/roster');
 
   let changed = false;
   await setImporting(db, true);
@@ -246,6 +236,10 @@ async function getDeviceId() {
     await saveSecret('sync_device_id', deviceId);
   }
   return deviceId;
+}
+
+async function getGroupSyncId() {
+  return `group:${(await getAppSetting('shg_code')) || '123456'}`;
 }
 
 async function columnsForRecord(table, row) {
@@ -365,6 +359,7 @@ async function getGroupRows(db, groupId) {
 
 async function assignSyncIds(db, rows, groupId) {
   const deviceId = await getDeviceId();
+  const groupSyncId = await getGroupSyncId();
   const maps = {};
   await setImporting(db, true);
   try {
@@ -372,7 +367,7 @@ async function assignSyncIds(db, rows, groupId) {
       maps[table] = new Map();
       for (const row of rows[table]) {
         const syncId = table === 'groups'
-          ? GROUP_SYNC_ID
+          ? groupSyncId
           : row.sync_id || (Number(row.synced) === 1
             ? `legacy:${table}:${row.id}`
             : `${deviceId}:${table}:${row.id}`);
@@ -386,7 +381,7 @@ async function assignSyncIds(db, rows, groupId) {
   } finally {
     await setImporting(db, false);
   }
-  maps.groups.set(String(groupId), GROUP_SYNC_ID);
+  maps.groups.set(String(groupId), groupSyncId);
   return maps;
 }
 
@@ -404,7 +399,7 @@ async function makeSyncRecord(table, row, idMaps, groupId) {
   for (const [field, [targetTable, localField]] of Object.entries(RELATIONSHIPS[table] || {})) {
     const localId = row[localField];
     if (field === 'groupId') {
-      refs[field] = GROUP_SYNC_ID;
+      refs[field] = await getGroupSyncId();
     } else if (localId == null || Number(localId) === 0) {
       refs[field] = null;
     } else {
@@ -613,9 +608,7 @@ async function applyRemoteRecord(db, record, groupId, options = {}) {
 }
 
 export async function joinSharedGroup(shgCode, pin, roleOptions = {}) {
-  if (!supabase) {
-    throw new Error('Supabase is not configured. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY.');
-  }
+  if (!isApiConfigured) throw new Error('API is not configured. Set EXPO_PUBLIC_API_BASE_URL.');
   const requestedRole = normalizeRole(roleOptions.role);
   const requestBody = {
     shgCode: String(shgCode).trim(),
@@ -629,34 +622,12 @@ export async function joinSharedGroup(shgCode, pin, roleOptions = {}) {
     requestBody.memberName = String(roleOptions.memberName || '').trim();
     requestBody.memberPin = String(roleOptions.memberPin || '');
   }
-  const { data: result, error: joinError } = await supabase.functions.invoke('join-group', {
-    body: requestBody
-  });
-  if (joinError) {
-    let message = joinError.message || 'Unable to join this SHG.';
-    const response = joinError.context;
-    if (response && typeof response.clone === 'function') {
-      try {
-        const body = await response.clone().json();
-        if (typeof body?.error === 'string') message = body.error;
-      } catch (error) {
-        console.warn('Unable to read the join-group error response.', error.message);
-      }
-    }
-    throw new Error(message);
-  }
-  if (!result?.email || !result?.tokenHash || !result?.group) {
-    throw new Error(result?.error || 'Unable to join this SHG.');
-  }
-  const { data: otpData, error: authError } = await supabase.auth.verifyOtp({
-    token_hash: result.tokenHash,
-    type: 'magiclink'
-  });
-  if (authError) throw new Error(authError.message || 'Unable to establish SHG access.');
-  if (otpData?.session?.access_token && typeof supabase.realtime?.setAuth === 'function') {
-    supabase.realtime.setAuth(otpData.session.access_token);
+  const result = await loginGroup(requestBody);
+  if (!result?.accessToken || !result?.refreshToken || !result?.group) {
+    throw new Error('Unable to establish SHG access.');
   }
   setMobileLocalDemoMode(false);
+  await setAppSetting('shg_code', String(result.group.shgCode || shgCode));
 
   const grantedRole = normalizeRole(result.role || requestedRole);
   if (grantedRole === 'member' && !result.memberSyncId) {
@@ -712,7 +683,7 @@ export async function joinSharedGroup(shgCode, pin, roleOptions = {}) {
         WHERE id = ?;
       `, [
         group.name, group.village, group.meetingDay, group.weeklySaving,
-        group.interestRate, group.lateFine, group.maxLoanMultiple, GROUP_SYNC_ID, LOCAL_GROUP_ID
+        group.interestRate, group.lateFine, group.maxLoanMultiple, await getGroupSyncId(), LOCAL_GROUP_ID
       ]);
     } else {
       await db.runAsync(`
@@ -721,21 +692,69 @@ export async function joinSharedGroup(shgCode, pin, roleOptions = {}) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1);
       `, [
         LOCAL_GROUP_ID, group.name, group.village, group.meetingDay, group.weeklySaving,
-        group.interestRate, group.lateFine, group.maxLoanMultiple, GROUP_SYNC_ID
+        group.interestRate, group.lateFine, group.maxLoanMultiple, await getGroupSyncId()
       ]);
     }
   } finally {
     await setImporting(db, false);
   }
-  await deleteSecret('auth_token');
   await setAppSetting('sync_group_id', String(LOCAL_GROUP_ID));
-  await setAppSetting('shg_code', String(shgCode));
+  await setAppSetting(`sync_cursor_${LOCAL_GROUP_ID}`, null);
+  return group;
+}
+
+export async function registerSharedGroup(details) {
+  if (!isApiConfigured) throw new Error('API is not configured. Set EXPO_PUBLIC_API_BASE_URL.');
+  const result = await registerApiGroup(details);
+  if (!result?.accessToken || !result?.refreshToken || !result?.group) {
+    throw new Error('Unable to create the SHG account.');
+  }
+  setMobileLocalDemoMode(false);
+  const access = await saveFinancialAccess('president', result.financialKey);
+  const group = {
+    ...result.group,
+    role: 'president',
+    canViewFinancials: access.canViewFinancials
+  };
+  await setAppSetting('shg_code', String(group.shgCode));
+  const db = await getDatabase();
+  await setImporting(db, true);
+  try {
+    const existing = await db.getFirstAsync('SELECT id FROM groups WHERE id = ?;', [LOCAL_GROUP_ID]);
+    const groupSyncId = await getGroupSyncId();
+    if (existing) {
+      await db.runAsync(`
+        UPDATE groups SET name = ?, village = ?, meeting_day = ?, weekly_saving = ?,
+          interest_rate = ?, late_fine = ?, max_loan_multiple = ?, sync_id = ?, synced = 1
+        WHERE id = ?;
+      `, [
+        group.name, group.village, group.meetingDay, group.weeklySaving,
+        group.interestRate, group.lateFine, group.maxLoanMultiple, groupSyncId, LOCAL_GROUP_ID
+      ]);
+    } else {
+      await db.runAsync(`
+        INSERT INTO groups (id, name, village, meeting_day, weekly_saving, interest_rate,
+          late_fine, max_loan_multiple, sync_id, synced)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1);
+      `, [
+        LOCAL_GROUP_ID, group.name, group.village, group.meetingDay, group.weeklySaving,
+        group.interestRate, group.lateFine, group.maxLoanMultiple, groupSyncId
+      ]);
+    }
+  } finally {
+    await setImporting(db, false);
+  }
+  await setAppSetting('sync_group_id', String(LOCAL_GROUP_ID));
+  await setAppSetting('member_role', 'president');
+  await setAppSetting('can_view_financials', access.canViewFinancials ? '1' : '0');
+  await setAppSetting('self_member_sync_id', null);
+  await setAppSetting('verified_self_member_sync_id', null);
   await setAppSetting(`sync_cursor_${LOCAL_GROUP_ID}`, null);
   return group;
 }
 
 export async function setMemberAccessPin(memberId, memberPin) {
-  if (!supabase) throw new Error('Supabase is not configured.');
+  if (!isApiConfigured) throw new Error('API is not configured.');
   if (!/^\d{6,12}$/.test(String(memberPin || ''))) {
     throw new Error('Member PIN must contain 6–12 digits.');
   }
@@ -749,49 +768,20 @@ export async function setMemberAccessPin(memberId, memberPin) {
   );
   if (!member?.sync_id) throw new Error('Sync the member record before setting its PIN.');
 
-  const { error } = await supabase.functions.invoke('join-group', {
-    body: {
-      action: 'set_member_pin',
-      memberSyncId: member.sync_id,
-      memberPin: String(memberPin)
-    }
+  await apiRequest(`/api/auth/members/${encodeURIComponent(member.sync_id)}/pin`, {
+    method: 'PUT',
+    body: { memberPin: String(memberPin) }
   });
-  if (error) {
-    let message = error.message || 'Unable to set this member PIN.';
-    const response = error.context;
-    if (response && typeof response.clone === 'function') {
-      try {
-        const body = await response.clone().json();
-        if (typeof body?.error === 'string') message = body.error;
-      } catch (readError) {
-        console.warn('Unable to read the member PIN response.', readError.message);
-      }
-    }
-    throw new Error(message);
-  }
 }
 
 export async function getRoleCredentialsSummary() {
-  if (!supabase) throw new Error('Supabase is not configured.');
-  const { data, error } = await supabase.functions.invoke('join-group', {
-    body: { action: 'list_role_credentials' }
-  });
-  if (error) {
-    let message = error.message || 'Unable to load role credentials.';
-    const response = error.context;
-    if (response && typeof response.clone === 'function') {
-      try {
-        const body = await response.clone().json();
-        if (typeof body?.error === 'string') message = body.error;
-      } catch {}
-    }
-    throw new Error(message);
-  }
+  if (!isApiConfigured) throw new Error('API is not configured.');
+  const data = await apiRequest('/api/auth/users');
   return data?.credentials || [];
 }
 
 export async function setRoleCredentials(targetRole, loginId, rolePassword) {
-  if (!supabase) throw new Error('Supabase is not configured.');
+  if (!isApiConfigured) throw new Error('API is not configured.');
   const cleanRole = normalizeRole(targetRole);
   const cleanId = String(loginId || '').trim();
   const cleanPassword = String(rolePassword || '');
@@ -801,36 +791,25 @@ export async function setRoleCredentials(targetRole, loginId, rolePassword) {
   if (cleanId.length < 3) {
     throw new Error('Role ID must be at least 3 characters.');
   }
-  if (cleanPassword.length < 6) {
-    throw new Error('Role password must be at least 6 characters.');
+  if (cleanPassword.length < 12) {
+    throw new Error('Role password must be at least 12 characters.');
   }
 
-  const { data, error } = await supabase.functions.invoke('join-group', {
-    body: {
-      action: 'set_role_credentials',
-      targetRole: cleanRole,
-      loginId: cleanId,
-      rolePassword: cleanPassword
-    }
+  return apiRequest('/api/auth/users', {
+    method: 'POST',
+    body: { role: cleanRole, loginId: cleanId, password: cleanPassword }
   });
-  if (error) {
-    let message = error.message || 'Unable to save role credentials.';
-    const response = error.context;
-    if (response && typeof response.clone === 'function') {
-      try {
-        const body = await response.clone().json();
-        if (typeof body?.error === 'string') message = body.error;
-      } catch {}
-    }
-    throw new Error(message);
-  }
-  return data;
 }
 
 export async function clearSharedGroupAuthorization() {
   setMobileLocalDemoMode(false);
   financialAccessCache = null;
-  await deleteSecret('auth_token');
+  let logoutError;
+  try {
+    await logoutApiSession();
+  } catch (error) {
+    logoutError = error;
+  }
   await deleteSecret('financial_key');
   await setAppSetting('sync_group_id', null);
   await setAppSetting('shg_code', null);
@@ -838,25 +817,17 @@ export async function clearSharedGroupAuthorization() {
   await setAppSetting('can_view_financials', null);
   await setAppSetting('self_member_sync_id', null);
   await setAppSetting('verified_self_member_sync_id', null);
-  if (supabase) {
-    const { error } = await supabase.auth.signOut({ scope: 'local' });
-    if (error) throw error;
-  }
+  if (logoutError) throw logoutError;
 }
 
 export async function hasSharedGroupAuthorization() {
-  if (!supabase) return false;
-  const [{ data: { session } }, groupId, storedRole] = await Promise.all([
-    supabase.auth.getSession().catch(() => ({ data: { session: null } })),
-    getAppSetting('sync_group_id'),
-    getAppSetting('member_role')
+  if (!isApiConfigured) return false;
+  const [authorized, groupId] = await Promise.all([
+    hasApiSession(),
+    getAppSetting('sync_group_id')
   ]);
   if (groupId !== String(LOCAL_GROUP_ID)) return false;
-  if (session?.access_token && typeof supabase.realtime?.setAuth === 'function') {
-    supabase.realtime.setAuth(session.access_token);
-  }
-  // Keep user signed in across app restarts/offline periods until explicit Logout.
-  return Boolean(session || storedRole);
+  return Boolean(authorized);
 }
 
 export async function getPendingSyncCount() {
@@ -907,39 +878,9 @@ function setMobileSyncInterval(intervalMs) {
 
 async function connectMobileRealtimeSubscription() {
   const groupId = Number(await getAppSetting('sync_group_id'));
-  if (!mobileSyncActive || !supabase || !Number.isSafeInteger(groupId) || groupId < 1 || mobileRealtimeChannel) return;
-  try {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session?.access_token && typeof supabase.realtime?.setAuth === 'function') {
-      supabase.realtime.setAuth(session.access_token);
-    }
-  } catch {
-    // Continue subscription with current client auth
-  }
-  mobileRealtimeChannel = supabase
-    .channel(`mobile-sync-records-${groupId}`, {
-      config: { broadcast: { self: false } }
-    })
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'sync_records',
-      filter: `group_id=eq.${groupId}`
-    }, () => triggerMobileSync())
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'member_roster',
-      filter: `group_id=eq.${groupId}`
-    }, () => triggerMobileSync())
-    .on('broadcast', { event: 'sync_ping' }, () => triggerMobileSync())
-    .subscribe((status, error) => {
-      mobileRealtimeAvailable = status === 'SUBSCRIBED';
-      setMobileSyncInterval(mobileRealtimeAvailable ? 8000 : 2500);
-      if (error || ['CHANNEL_ERROR', 'TIMED_OUT'].includes(status)) {
-        console.warn('Supabase Realtime is unavailable.', error?.message || status);
-      }
-    });
+  if (!mobileSyncActive || !isApiConfigured || !Number.isSafeInteger(groupId) || groupId < 1 || mobileRealtimeChannel) return;
+  mobileRealtimeChannel = await subscribeApiChanges(() => triggerMobileSync());
+  setMobileSyncInterval(30000);
 }
 
 function scheduleLocalMobilePush() {
@@ -957,7 +898,7 @@ export function startMobileRealtimeSync(onUnauthorized) {
   mobileSyncActive = true;
   mobileUnauthorizedCallback = onUnauthorized;
   mobileMutationUnsub = subscribeLocalDbMutations(() => scheduleLocalMobilePush());
-  setMobileSyncInterval(3000);
+  setMobileSyncInterval(30000);
   triggerMobileSync();
   connectMobileRealtimeSubscription().catch((error) => {
     console.warn('Unable to subscribe to SHG Realtime.', error.message);
@@ -970,50 +911,23 @@ export function stopMobileRealtimeSync() {
   if (mobileRealtimeTimer) clearInterval(mobileRealtimeTimer);
   if (mobilePushDebounceTimer) clearTimeout(mobilePushDebounceTimer);
   if (mobileMutationUnsub) mobileMutationUnsub();
-  if (mobileRealtimeChannel && supabase) supabase.removeChannel(mobileRealtimeChannel);
+  if (mobileRealtimeChannel) mobileRealtimeChannel();
   mobileRealtimeChannel = null;
   mobileRealtimeTimer = null;
   mobilePushDebounceTimer = null;
   mobileMutationUnsub = null;
-  mobileRealtimeAvailable = false;
   mobileUnauthorizedCallback = null;
 }
 
 async function performSync() {
-  if (!isSupabaseConfigured || !supabase) {
-    return { success: false, error: 'Supabase cloud sync is not configured.' };
-  }
-  let session;
-  let sessionError;
-  try {
-    const result = await supabase.auth.getSession();
-    session = result.data.session;
-    sessionError = result.error;
-  } catch (error) {
-    return { success: false, error: error.message, unauthorized: true };
-  }
+  if (!isApiConfigured) return { success: false, error: 'MongoDB API is not configured.' };
   const groupId = Number(await getAppSetting('sync_group_id'));
-  if (sessionError || !session || !Number.isSafeInteger(groupId) || groupId < 1) {
+  if (!await hasApiSession() || !Number.isSafeInteger(groupId) || groupId < 1) {
     return {
       success: false,
-      error: sessionError?.message || 'Join the SHG before syncing.',
+      error: 'Join the SHG before syncing.',
       unauthorized: true
     };
-  }
-  const { data: stillAuthorized, error: authorizationError } = await supabase.rpc(
-    'check_shg_member_access',
-    { p_group_id: groupId }
-  );
-  if (authorizationError) {
-    return { success: false, error: authorizationError.message || 'Unable to verify SHG access.' };
-  }
-  if (!stillAuthorized) {
-    try {
-      await clearSharedGroupAuthorization();
-    } catch (error) {
-      console.error('Unable to clear revoked SHG access.', error);
-    }
-    return { success: false, error: 'SHG access was revoked. Sign in again.', unauthorized: true };
   }
   const db = await getDatabase();
   try {
@@ -1057,27 +971,11 @@ async function performSync() {
 
     for (const batch of splitBatches(pending)) {
       const updatedAt = new Date().toISOString();
-      const rowsToUpsert = batch.map((record) => ({
-        group_id: groupId,
-        table_name: record.tableName,
-        sync_id: record.syncId,
-        payload: record.payload,
-        refs: record.refs,
-        updated_at: updatedAt
-      }));
-      const { data: pushedRows, error: pushError } = await supabase
-        .from('sync_records')
-        .upsert(rowsToUpsert, { onConflict: 'group_id,table_name,sync_id' })
-        .select('updated_at');
-      if (pushError) {
-        if ([401, 403].includes(pushError.status)) {
-          const error = new Error(pushError.message || 'Sync push failed.');
-          error.unauthorized = true;
-          throw error;
-        }
-        throw new Error(pushError.message || 'Sync push failed.');
-      }
-      const syncedAt = pushedRows?.[0]?.updated_at || updatedAt;
+      const pushed = await apiRequest('/api/sync/push', {
+        method: 'POST',
+        body: { records: batch }
+      });
+      const syncedAt = pushed.records?.[0]?.updatedAt || updatedAt;
       for (const record of batch) {
         const row = rows[record.tableName].find((item) => item.sync_id === record.syncId);
         if (row) {
@@ -1090,32 +988,11 @@ async function performSync() {
     }
 
     const cursor = await getAppSetting(`sync_cursor_${groupId}`);
-    let pullQuery = supabase
-      .from('sync_records')
-      .select('table_name,sync_id,payload,refs,updated_at')
-      .eq('group_id', groupId)
-      .order('updated_at', { ascending: true })
-      .limit(5000);
-    if (cursor) pullQuery = pullQuery.gte('updated_at', cursor);
-    const { data: records, error: pullError } = await pullQuery;
-    if (pullError) {
-      if ([401, 403].includes(pullError.status)) {
-        try {
-          await clearSharedGroupAuthorization();
-        } catch (cleanupError) {
-          console.error('Unable to clear expired SHG authorization.', cleanupError);
-        }
-        const error = new Error(pullError.message || 'Sync pull failed.');
-        error.unauthorized = true;
-        throw error;
-      }
-      throw new Error(pullError.message || 'Sync pull failed.');
-    }
-    const { data: serverTime, error: timeError } = await supabase.rpc('sync_server_time');
-    if (timeError) throw new Error(timeError.message || 'Unable to get the sync cursor.');
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    const pulled = await apiRequest(`/api/sync/pull${query}`);
 
     const order = new Map(TABLES.map((table, index) => [table, index]));
-    const syncRecords = records || [];
+    const syncRecords = pulled.records || [];
     syncRecords.sort((a, b) => (order.get(a.table_name) ?? 99) - (order.get(b.table_name) ?? 99));
     let importedCount = 0;
     if (syncRecords.length > 0) {
@@ -1141,18 +1018,19 @@ async function performSync() {
     if (access.role === 'member') {
       rosterChanged = await refreshMemberNameRoster(db, groupId, selfMemberSyncId);
     }
-    if (pending.length > 0 && mobileRealtimeChannel && mobileRealtimeAvailable && typeof mobileRealtimeChannel.send === 'function') {
-      mobileRealtimeChannel.send({
-        type: 'broadcast',
-        event: 'sync_ping',
-        payload: { at: Date.now() }
-      }).catch(() => {});
-    }
-    if (serverTime) await setAppSetting(`sync_cursor_${groupId}`, serverTime);
+    if (pulled.serverTime) await setAppSetting(`sync_cursor_${groupId}`, pulled.serverTime);
     if (importedCount > 0 || rosterChanged) notifySyncedChanges();
     return { success: true, count: pending.length, receivedCount: importedCount };
   } catch (error) {
+    const unauthorized = Boolean(error.unauthorized || [401, 403].includes(error.status));
+    if (unauthorized) {
+      try {
+        await clearSharedGroupAuthorization();
+      } catch (cleanupError) {
+        console.error('Unable to clear expired SHG authorization.', cleanupError);
+      }
+    }
     console.warn('Mobile cloud sync failed.', error.message);
-    return { success: false, error: error.message, unauthorized: Boolean(error.unauthorized) };
+    return { success: false, error: error.message, unauthorized };
   }
 }

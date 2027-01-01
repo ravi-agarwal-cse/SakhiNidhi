@@ -8,7 +8,7 @@ import {
 } from '../../src/lib/finance.js';
 import { syncNow } from '../../src/lib/sync.js';
 import { decryptFinanceValue } from '../../src/lib/financeCrypto.js';
-import { supabaseMockState } from '../mocks/supabase.mock.js';
+import { apiMockState } from '../mocks/api.mock.js';
 import { resetWebDb, seedWebGroup } from './helpers/webDbHelper.js';
 import {
   launchBrowser,
@@ -221,7 +221,7 @@ describe('Tier 1 Web E2E — F7–F11: Core SHG Accounting, Members, Loans, Bach
         const res = await syncNow();
         expect(res).toEqual(expect.objectContaining({ success: true }));
 
-        const pushed = supabaseMockState.pushed;
+        const pushed = apiMockState.pushed;
         const memberPush = pushed.find((p) => p.table_name === 'members');
         expect(memberPush).toBeDefined();
         const remoteMember = memberPush.payload;
@@ -277,7 +277,7 @@ describe('Tier 1 Web E2E — F7–F11: Core SHG Accounting, Members, Loans, Bach
       localStorage.setItem('sakhinidhi_sync_group_id', String(seeded.groupId));
       localStorage.setItem('sakhinidhi_authorized_role', 'treasurer');
       localStorage.setItem('sakhinidhi_financial_key', 'test-financial-key');
-      supabaseMockState.records = [
+      apiMockState.records = [
         {
           table_name: 'members',
           sync_id: memberSyncId,
@@ -285,7 +285,7 @@ describe('Tier 1 Web E2E — F7–F11: Core SHG Accounting, Members, Loans, Bach
             name: 'Local Docs Member',
             phone: '+919800000000'
           },
-          refs: { group_id: 'group:123456' },
+          refs: { groupId: 'group:123456' },
           updated_at: '2026-12-10T00:00:00.000Z'
         }
       ];

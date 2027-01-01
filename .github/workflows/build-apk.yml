@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'mobile/**'
+      - 'render.yaml'
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
     inputs:
@@ -26,8 +27,7 @@ jobs:
     name: Build SakhiNidhi React Native APK & AAB
     runs-on: ubuntu-latest
     env:
-      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
-      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      EXPO_PUBLIC_API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL || 'https://sakhinidhi-api.onrender.com' }}
       EXPO_PUBLIC_LOCAL_DEMO_MODE: 'false'
 
     steps:
@@ -55,12 +55,19 @@ jobs:
           cd mobile
           npm ci
 
-      - name: Verify Supabase release configuration
+      - name: Verify API release configuration
         run: |
-          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]; then
-            echo "::error::Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY as GitHub Actions variables before building the APK."
+          if [ -z "$EXPO_PUBLIC_API_BASE_URL" ]; then
+            echo "::error::Set EXPO_PUBLIC_API_BASE_URL as a GitHub Actions variable before building the APK."
             exit 1
           fi
+          case "$EXPO_PUBLIC_API_BASE_URL" in
+            https://*) ;;
+            *)
+              echo "::error::EXPO_PUBLIC_API_BASE_URL must use HTTPS for Android release builds."
+              exit 1
+              ;;
+          esac
 
       - name: Accept Android SDK Licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
@@ -161,8 +168,8 @@ jobs:
       - name: Publish APK to the Vercel landing page
         if: github.ref == 'refs/heads/main'
         run: |
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git config user.name "Ravi Kumar Agarwal"
+            git config user.email "ravika2025@gmail.com"
             cp public/downloads/sakhinidhi.apk /tmp/sakhinidhi.apk
             for attempt in 1 2 3; do
               git fetch origin main
@@ -203,6 +210,6 @@ jobs:
           git push --delete origin latest || true
           gh release create latest SakhiNidhi.apk SakhiNidhi.aab \
             --title "SakhiNidhi Android App (Latest React Native APK & AAB)" \
-            --notes "Offline-first Android release with PIN-protected, group-scoped Supabase sync across devices, bundled SQLite storage, and Hindi TTS. Includes direct installable APK and Play Store AAB."
+            --notes "Offline-first Android release with PIN-protected, group-scoped MongoDB API sync across devices, bundled SQLite storage, and Hindi TTS. Includes direct installable APK and Play Store AAB."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

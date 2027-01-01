@@ -381,7 +381,13 @@ export async function createAppPage(browser, options = {}) {
     }
 
     const isLocalApp = url.startsWith(APP_ORIGIN);
-    const isSyncBackend = url.includes('supabase.co');
+    let pathname = '/';
+    try {
+      pathname = decodeURIComponent(new URL(url).pathname);
+    } catch {
+      pathname = '/';
+    }
+    const isSyncBackend = pathname.startsWith('/api/');
 
     if (isSyncBackend) {
       syncRequests.push({ method, url });
@@ -389,22 +395,47 @@ export async function createAppPage(browser, options = {}) {
         await safeAbort(request, 'failed');
         return;
       }
+      let body;
+      let status = 200;
+      if (pathname.endsWith('/api/sync/pull')) {
+        body = { records: [], serverTime: new Date().toISOString() };
+      } else if (pathname.endsWith('/api/sync/roster')) {
+        body = { members: [] };
+      } else if (pathname.endsWith('/api/sync/push')) {
+        const records = JSON.parse(request.postData() || '{}').records || [];
+        body = {
+          records: records.map((record) => ({
+            tableName: record.tableName,
+            syncId: record.syncId,
+            updatedAt: new Date().toISOString()
+          })),
+          serverTime: new Date().toISOString()
+        };
+      } else if (pathname.endsWith('/api/auth/logout')) {
+        status = 204;
+        body = null;
+      } else if (pathname.endsWith('/api/auth/users') && method === 'GET') {
+        body = { credentials: [] };
+      } else {
+        status = 401;
+        body = { error: 'Authentication required.' };
+      }
       if (syncMode === 'slow') {
         setTimeout(() => {
           if (!page.isClosed()) {
             safeRespond(request, {
-              status: 200,
+              status,
               contentType: 'application/json; charset=utf-8',
-              body: JSON.stringify({ ok: true, rows: [] })
+              body: body == null ? '' : JSON.stringify(body)
             });
           }
         }, syncDelayMs);
         return;
       }
       await safeRespond(request, {
-        status: 200,
+        status,
         contentType: 'application/json; charset=utf-8',
-        body: JSON.stringify({ ok: true, rows: [] })
+        body: body == null ? '' : JSON.stringify(body)
       });
       return;
     }
@@ -429,13 +460,6 @@ export async function createAppPage(browser, options = {}) {
       }
       await safeAbort(request, 'blockedbyclient');
       return;
-    }
-
-    let pathname = '/';
-    try {
-      pathname = decodeURIComponent(new URL(url).pathname);
-    } catch {
-      pathname = '/';
     }
 
     if (pathname === '/downloads/sakhinidhi.apk' || pathname.startsWith('/downloads/')) {

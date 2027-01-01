@@ -86,17 +86,34 @@ describe('Tier 1: Security Hardening & Secret Sanitation', () => {
     }
   });
 
-  it('TC13.5 - Client sync uses Supabase without exposing service-role credentials', () => {
+  it('TC13.5 - Client sync uses the API without bundling MongoDB credentials', () => {
     const syncFilePath = path.resolve(rootDir, 'src/lib/sync.js');
     expect(fs.existsSync(syncFilePath)).toBe(true);
 
     const syncContent = fs.readFileSync(syncFilePath, 'utf8');
-    expect(syncContent).not.toMatch(/postgres:\/\//);
-    expect(syncContent).not.toMatch(/service_role_key/i);
-    expect(syncContent).toContain("from('sync_records')");
-    expect(syncContent).not.toContain('/api/sync');
-    const supabaseConfig = fs.readFileSync(path.resolve(rootDir, 'src/lib/supabase.js'), 'utf8');
-    expect(supabaseConfig).toContain('VITE_SUPABASE_ANON_KEY');
-    expect(supabaseConfig).not.toMatch(/service_role/i);
+    expect(syncContent).toContain('/api/sync/push');
+    expect(syncContent).toContain('/api/sync/pull');
+    const apiConfig = fs.readFileSync(path.resolve(rootDir, 'src/lib/api.js'), 'utf8');
+    expect(apiConfig).toContain('VITE_API_BASE_URL');
+    expect(apiConfig).not.toMatch(/MONGODB_URI|DATA_ENCRYPTION_KEY|JWT_SECRET/);
+  });
+
+  it('TC13.6 - Environment templates configure MongoDB/API without Supabase packages', () => {
+    const envTemplate = fs.readFileSync(path.resolve(rootDir, '.env.example'), 'utf8');
+    for (const variable of [
+      'MONGODB_URI=',
+      'JWT_SECRET=',
+      'DATA_ENCRYPTION_KEY=',
+      'CORS_ORIGINS=',
+      'VITE_API_BASE_URL=',
+      'EXPO_PUBLIC_API_BASE_URL='
+    ]) {
+      expect(envTemplate).toContain(variable);
+    }
+
+    const rootPackage = JSON.parse(fs.readFileSync(path.resolve(rootDir, 'package.json'), 'utf8'));
+    const mobilePackage = JSON.parse(fs.readFileSync(path.resolve(rootDir, 'mobile/package.json'), 'utf8'));
+    expect(rootPackage.dependencies['@supabase/supabase-js']).toBeUndefined();
+    expect(mobilePackage.dependencies['@supabase/supabase-js']).toBeUndefined();
   });
 });

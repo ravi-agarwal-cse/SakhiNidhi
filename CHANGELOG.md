@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - MongoDB migration
+
+### Added
+- Standalone MongoDB-backed Node API with Argon2id credentials, rotating refresh sessions, scoped auth/sync routes, and Socket.IO change notifications.
+- Environment-driven, idempotent demo seeding and a one-group JSON export importer with sensitive-field encryption.
+
+### Changed
+- Web and mobile clients now sync through the standalone API and retain offline-first local queues.
+- API, web, and Android configuration now use MongoDB/API environment variables; GitHub APK builds require only the public API origin.
+
+### Removed
+- Supabase SDK wrappers, Edge Function, SQL schema/migrations, RLS policies, and client dependency.
+- Legacy client-side weak PIN hash helpers; credential hashing and verification now run on the API with Argon2id.
+
 ## [1.0.0] - 2026-11-24 - Production Release (Milestones M1–M7 Overhaul)
 
 ### Milestone 1: Baseline Audit, Code Hygiene & Security Hardening
@@ -20,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Mobile Dependency**: Added `"expo-secure-store": "~14.0.0"` to `mobile/package.json`.
 
 #### Changed
-- **`api/sync.js`**: Eliminated hardcoded Supabase project URL (`https://yeqjeslifyxvnjxxkjps.supabase.co`) and Anon JWT fallback strings; enforced runtime environment variables (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) with HTTP 503 fallback.
+- **`api/sync.js`**: Historical note: removed hardcoded retired-project URL and token fallbacks; the old function required server-side project credentials.
 - **`backend/server.js`**: Removed hardcoded Supabase URL and dummy key fallback (`dummy_key_until_env_set`); implemented conditional client initialization returning HTTP 503 if unconfigured.
 - **`mobile/app.json`**: Configured `"allowBackup": false` under `"android"` to prevent ADB backups; configured `"usesCleartextTraffic": false` under `"android"` to mandate encrypted HTTPS communication.
 - **`src/pages/CKYC.jsx`**: Unexported local helper function `isMemberStrictlyVerified` to restore React Fast Refresh compliance; cleaned unused icon imports (`Trash2`, `Building2`, `Filter`, `Smartphone`, `Calendar`).

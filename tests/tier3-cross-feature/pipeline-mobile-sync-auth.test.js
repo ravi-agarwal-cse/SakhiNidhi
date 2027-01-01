@@ -1,13 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-vi.mock('../../mobile/src/services/supabase.js', async () => {
-  const mock = await import('../mocks/supabase.mock.js');
-  return { supabase: mock.createClient(), isSupabaseConfigured: true };
+vi.mock('../../mobile/src/services/api.js', async () => {
+  return await import('../mocks/api.mock.js');
 });
 
 import { getDatabase, setAppSetting } from '../../mobile/src/services/db.js';
 import { joinSharedGroup, setMobileLocalDemoMode, syncMobileWithCloud } from '../../mobile/src/services/sync.js';
-import { supabaseMockState } from '../mocks/supabase.mock.js';
+import { apiMockState } from '../mocks/api.mock.js';
 
 describe('Tier 3: Mobile Pipeline — Secure Storage + Cloud Sync + Race Guard', () => {
   let db;
@@ -19,35 +18,29 @@ describe('Tier 3: Mobile Pipeline — Secure Storage + Cloud Sync + Race Guard',
     await setAppSetting('member_role', 'treasurer');
   });
 
-  it('keeps local demo changes off Supabase', async () => {
+  it('keeps local demo changes off the API', async () => {
     setMobileLocalDemoMode(true);
     try {
       const result = await syncMobileWithCloud();
       expect(result).toMatchObject({ success: false, demoMode: true });
-      expect(supabaseMockState.pushed).toHaveLength(0);
+      expect(apiMockState.pushed).toHaveLength(0);
     } finally {
       setMobileLocalDemoMode(false);
     }
   });
 
-  it('shows the Edge Function reason when SHG access is rejected', async () => {
-    supabaseMockState.joinError = {
-      message: 'Edge Function returned a non-2xx status code',
-      context: new Response(JSON.stringify({ error: 'Invalid SHG ID or group PIN.' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' }
-      })
-    };
+  it('shows the API reason when SHG access is rejected', async () => {
+    apiMockState.loginError = Object.assign(new Error('Invalid group credentials.'), { status: 401 });
 
     await expect(joinSharedGroup('123456', '654321'))
-      .rejects.toThrow('Invalid SHG ID or group PIN.');
+      .rejects.toThrow('Invalid group credentials.');
   });
 
-  it('verifies a generated magic link using only its token hash and type', async () => {
-    supabaseMockState.joinError = null;
-    supabaseMockState.joinResult = {
-      email: 'shg-1-treasurer@sakhinidhi.invalid',
-      tokenHash: 'generated-token-hash',
+  it('establishes an API session with role credentials and SHG details', async () => {
+    apiMockState.loginError = null;
+    apiMockState.loginResult = {
+      accessToken: 'generated-access-token',
+      refreshToken: 'generated-refresh-token',
       role: 'treasurer',
       financialKey: 'test-financial-key',
       canViewFinancials: true,
@@ -70,17 +63,20 @@ describe('Tier 3: Mobile Pipeline — Secure Storage + Cloud Sync + Race Guard',
       rolePassword: 'secret'
     });
 
-    expect(supabaseMockState.verifyOtpArgs).toEqual({
-      token_hash: 'generated-token-hash',
-      type: 'magiclink'
+    expect(apiMockState.loginArgs).toEqual({
+      shgCode: '123456',
+      pin: '654321',
+      role: 'treasurer',
+      roleId: 'treasurer',
+      rolePassword: 'secret'
     });
   });
 
   it('requires a linked roster record when signing in as a normal member', async () => {
-    supabaseMockState.joinError = null;
-    supabaseMockState.joinResult = {
-      email: 'shg-1-member-abc@sakhinidhi.invalid',
-      tokenHash: 'member-token-hash',
+    apiMockState.loginError = null;
+    apiMockState.loginResult = {
+      accessToken: 'member-access-token',
+      refreshToken: 'member-refresh-token',
       role: 'member',
       memberSyncId: null,
       canViewFinancials: false,
@@ -105,7 +101,7 @@ describe('Tier 3: Mobile Pipeline — Secure Storage + Cloud Sync + Race Guard',
     })).rejects.toThrow('Member sign-in was not linked to a roster record.');
   });
 
-  it('T3.MS.01 - Cloud sync writes group-scoped records through the authenticated Supabase client', async () => {
+  it('T3.MS.01 - Cloud sync writes group-scoped records through the authenticated API', async () => {
     // Create an unsynced meeting
     await db.runAsync(`
       INSERT INTO meetings (group_id, meeting_number, date, total_attendance, total_savings, total_repayments, status, synced)
@@ -114,12 +110,12 @@ describe('Tier 3: Mobile Pipeline — Secure Storage + Cloud Sync + Race Guard',
 
     const result = await syncMobileWithCloud();
     expect(result.success).toBe(true);
-    expect(supabaseMockState.pushed.some((record) => record.table_name === 'meetings')).toBe(true);
-    expect(supabaseMockState.pushed.every((record) => record.group_id === 1)).toBe(true);
+    expect(apiMockState.pushed.some((record) => record.table_name === 'meetings')).toBe(true);
+    expect(apiMockState.pushed.every((record) => record.group_id === 1)).toBe(true);
   });
 
-  it('T3.MS.02 - Missing Supabase session halts sync and preserves local records as unsynced', async () => {
-    supabaseMockState.session = null;
+  it('T3.MS.02 - Missing API session halts sync and preserves local records as unsynced', async () => {
+    apiMockState.hasSession = false;
 
     await db.runAsync(`
       INSERT INTO meetings (group_id, meeting_number, date, total_attendance, total_savings, total_repayments, status, synced)
@@ -144,7 +140,7 @@ describe('Tier 3: Mobile Pipeline — Secure Storage + Cloud Sync + Race Guard',
     const transmittedId = m1Res.lastInsertRowId;
 
     let newOfflineId = null;
-    supabaseMockState.onPush = async () => {
+    apiMockState.onPush = async () => {
       const m2Res = await db.runAsync(`
         INSERT INTO meetings (group_id, meeting_number, date, total_attendance, total_savings, total_repayments, status, synced)
         VALUES (1, 11, '2026-11-17', 9, 900, 0, 'locked', 0);
@@ -163,7 +159,7 @@ describe('Tier 3: Mobile Pipeline — Secure Storage + Cloud Sync + Race Guard',
   });
 
   it('maps remote audit_log entity/entity_id and ignores unknown columns on pull', async () => {
-    supabaseMockState.records = [
+    apiMockState.records = [
       {
         table_name: 'audit_log',
         sync_id: 'remote-audit-1',

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { db } from '../../src/lib/db';
 import { syncNow } from '../../src/lib/sync';
-import { supabaseMockState } from '../mocks/supabase.mock.js';
+import { apiMockState } from '../mocks/api.mock.js';
 
 describe('Tier 4 Workflow: 100% Offline Mode to Cloud Sync Reconciliation', () => {
   beforeEach(async () => {
@@ -73,11 +73,11 @@ describe('Tier 4 Workflow: 100% Offline Mode to Cloud Sync Reconciliation', () =
     // 4. Treasurer returns to village center where 4G cellular network connects
     navigator.onLine = true;
 
-    // 5. Trigger Cloud Synchronization
+    // 5. Trigger API synchronization
     const onlineSyncResult = await syncNow();
     expect(onlineSyncResult.success).toBe(true);
     expect(onlineSyncResult.syncedCount).toBeGreaterThan(0);
-    expect(supabaseMockState.pushed.length).toBeGreaterThan(0);
+    expect(apiMockState.pushed.length).toBeGreaterThan(0);
 
     // 6. Verify all local records are reconciled and marked synced: true
     const remainingUnsyncedMeetings = await db.meetings.filter(m => !m.synced).toArray();

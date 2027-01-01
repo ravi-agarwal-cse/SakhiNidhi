@@ -16,12 +16,14 @@ dist-ssr
 .env
 .env.*
 !.env.demo
+!.env.example
+!**/.env.example
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
-supabase/.env
-supabase/.temp/
+server/node_modules/
+server/.env
 
 # Editor directories and files
 .vscode/*

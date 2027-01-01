@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-vi.mock('../../mobile/src/services/supabase.js', async () => {
-  const mock = await import('../mocks/supabase.mock.js');
-  return { supabase: mock.createClient(), isSupabaseConfigured: true };
+vi.mock('../../mobile/src/services/api.js', async () => {
+  return await import('../mocks/api.mock.js');
 });
 
 import { addMember, getDatabase, setAppSetting, subscribeLocalDbMutations } from '../../mobile/src/services/db.js';
@@ -20,7 +19,7 @@ import {
   setMobileLocalDemoMode,
   syncMobileWithCloud
 } from '../../mobile/src/services/sync.js';
-import { resetSupabaseMock, supabaseMockState } from '../mocks/supabase.mock.js';
+import { resetApiMock, apiMockState } from '../mocks/api.mock.js';
 
 const mockGroup = {
   id: 1,
@@ -38,7 +37,7 @@ describe('Tier 1: Mobile Member-Scoped Access & Per-Member PIN Security', () => 
   let db;
 
   beforeEach(async () => {
-    resetSupabaseMock();
+    resetApiMock();
     setMobileLocalDemoMode(false);
     db = await getDatabase();
     await clearSharedGroupAuthorization();
@@ -47,9 +46,9 @@ describe('Tier 1: Mobile Member-Scoped Access & Per-Member PIN Security', () => 
   });
 
   it('grants privileged access context for president/treasurer/sachiv without selfMember constraint', async () => {
-    supabaseMockState.joinResult = {
-      email: 'shg-1-president@sakhinidhi.invalid',
-      tokenHash: 'pres-token-hash',
+    apiMockState.loginResult = {
+      accessToken: 'pres-access-token',
+      refreshToken: 'pres-refresh-token',
       role: 'president',
       canViewFinancials: true,
       financialKey: 'test-financial-key',
@@ -113,9 +112,9 @@ describe('Tier 1: Mobile Member-Scoped Access & Per-Member PIN Security', () => 
   });
 
   it('allows President to set a personal 6-12 digit PIN for a synced member', async () => {
-    supabaseMockState.joinResult = {
-      email: 'shg-1-president@sakhinidhi.invalid',
-      tokenHash: 'pres-token-hash',
+    apiMockState.loginResult = {
+      accessToken: 'pres-access-token',
+      refreshToken: 'pres-refresh-token',
       role: 'president',
       canViewFinancials: true,
       financialKey: 'test-financial-key',
@@ -130,27 +129,21 @@ describe('Tier 1: Mobile Member-Scoped Access & Per-Member PIN Security', () => 
     const member = await addMember({ group_id: 1, name: 'Parvati Murmu' });
     await db.runAsync('UPDATE members SET sync_id = ? WHERE id = ?;', ['sync-parvati-2', member.id]);
 
-    supabaseMockState.joinResult = { success: true };
     await setMemberAccessPin(member.id, '778899');
 
-    expect(supabaseMockState.invokeArgs).toEqual({
-      functionName: 'join-group',
-      options: {
-        body: {
-          action: 'set_member_pin',
-          memberSyncId: 'sync-parvati-2',
-          memberPin: '778899'
-        }
-      }
-    });
+    expect(apiMockState.requests.some(({ path, options }) =>
+      path === '/api/auth/members/sync-parvati-2/pin' &&
+      options.method === 'PUT' &&
+      options.body.memberPin === '778899'
+    )).toBe(true);
 
     await expect(setMemberAccessPin(member.id, '12')).rejects.toThrow('Member PIN must contain 6–12 digits.');
   });
 
   it('member joinSharedGroup binds self_member_sync_id and blocks unlinked sync', async () => {
-    supabaseMockState.joinResult = {
-      email: 'shg-1-member-xyz@sakhinidhi.invalid',
-      tokenHash: 'member-token-hash',
+    apiMockState.loginResult = {
+      accessToken: 'member-access-token',
+      refreshToken: 'member-refresh-token',
       role: 'member',
       memberSyncId: 'sync-sita-1',
       canViewFinancials: false,
@@ -197,9 +190,9 @@ describe('Tier 1: Mobile Member-Scoped Access & Per-Member PIN Security', () => 
     const rows = await db.getAllAsync('SELECT * FROM members WHERE id = ?;', [sachiv.id]);
     expect(rows[0].role).toBe('सचिव');
 
-    supabaseMockState.joinResult = {
-      email: 'shg-1-member-xyz@sakhinidhi.invalid',
-      tokenHash: 'member-token-hash',
+    apiMockState.loginResult = {
+      accessToken: 'member-access-token',
+      refreshToken: 'member-refresh-token',
       role: 'member',
       memberSyncId: 'sync-sita-self',
       selfMember: {
@@ -227,9 +220,9 @@ describe('Tier 1: Mobile Member-Scoped Access & Per-Member PIN Security', () => 
   });
 
   it('normal member syncMobileWithCloud pushes ONLY self CKYC record with unverified status', async () => {
-    supabaseMockState.joinResult = {
-      email: 'shg-1-member-self@sakhinidhi.invalid',
-      tokenHash: 'member-token-hash',
+    apiMockState.loginResult = {
+      accessToken: 'member-access-token',
+      refreshToken: 'member-refresh-token',
       role: 'member',
       memberSyncId: 'sync-self-member',
       selfMember: {
@@ -259,17 +252,17 @@ describe('Tier 1: Mobile Member-Scoped Access & Per-Member PIN Security', () => 
 
     await syncMobileWithCloud();
 
-    const pushedMembers = supabaseMockState.pushed.filter((r) => r.table_name === 'members');
+    const pushedMembers = apiMockState.pushed.filter((r) => r.table_name === 'members');
     expect(pushedMembers.length).toBe(1);
     expect(pushedMembers[0].sync_id).toBe('sync-self-member');
     expect(pushedMembers[0].payload.is_sachiv_verified).toBe(false);
     expect(pushedMembers[0].payload.ckyc_status).not.toBe('verified');
   });
 
-  it('keeps hasSharedGroupAuthorization true when offline (getSession null) until explicit logout', async () => {
+  it('keeps hasSharedGroupAuthorization true while offline until explicit logout', async () => {
     await setAppSetting('sync_group_id', '1');
     await setAppSetting('member_role', 'member');
-    supabaseMockState.session = null;
+    apiMockState.hasSession = true;
 
     const authorizedOffline = await hasSharedGroupAuthorization();
     expect(authorizedOffline).toBe(true);

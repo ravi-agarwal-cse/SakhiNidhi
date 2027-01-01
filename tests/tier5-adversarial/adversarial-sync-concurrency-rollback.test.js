@@ -4,7 +4,7 @@ import { getDatabase, setAppSetting } from '../../mobile/src/services/db.js';
 import { syncMobileWithCloud } from '../../mobile/src/services/sync.js';
 import { db as dexieDb } from '../../src/lib/db.js';
 import { syncNow } from '../../src/lib/sync.js';
-import { supabaseMockState } from '../mocks/supabase.mock.js';
+import { apiMockState } from '../mocks/api.mock.js';
 
 describe('Tier 5 Adversarial: Sync Conflicts, Concurrency & SQLite Rollback', () => {
   let sqliteDb;
@@ -83,7 +83,7 @@ describe('Tier 5 Adversarial: Sync Conflicts, Concurrency & SQLite Rollback', ()
   });
 
   describe('Offline Synchronization Network Failure & Conflict Resilience', () => {
-    it('T5.SC.03 - Mobile sync gracefully handles Supabase network failures without marking records synced', async () => {
+    it('T5.SC.03 - Mobile sync gracefully handles API network failures without marking records synced', async () => {
       await setAppSetting('sync_group_id', '1');
       await setAppSetting('member_role', 'treasurer');
 
@@ -97,7 +97,7 @@ describe('Tier 5 Adversarial: Sync Conflicts, Concurrency & SQLite Rollback', ()
         VALUES (1, 21, '2026-11-27', 10, 1000, 0, 'locked', 0);
       `);
 
-      supabaseMockState.pushError = { message: 'Network request failed: Connection timeout' };
+      apiMockState.pushError = { message: 'Network request failed: Connection timeout' };
       const syncResult = await syncMobileWithCloud();
       expect(syncResult.success).toBe(false);
       expect(syncResult.error).toContain('Connection timeout');
@@ -110,7 +110,7 @@ describe('Tier 5 Adversarial: Sync Conflicts, Concurrency & SQLite Rollback', ()
       expect(meeting21.synced).toBe(0);
     });
 
-    it('T5.SC.04 - Web syncNow handles Supabase write errors without marking records synced', async () => {
+    it('T5.SC.04 - Web syncNow handles API write errors without marking records synced', async () => {
       navigator.onLine = true;
 
       // Clear and seed Dexie with unsynced meeting
@@ -123,7 +123,7 @@ describe('Tier 5 Adversarial: Sync Conflicts, Concurrency & SQLite Rollback', ()
         synced: false
       });
 
-      supabaseMockState.pushError = { status: 502, message: 'Bad Gateway' };
+      apiMockState.pushError = { status: 502, message: 'Bad Gateway' };
       await syncNow();
       const localMeeting = await dexieDb.meetings.get(localMeetingId);
       expect(localMeeting.synced).toBe(false);
@@ -140,7 +140,7 @@ describe('Tier 5 Adversarial: Sync Conflicts, Concurrency & SQLite Rollback', ()
       });
 
       let pushCallCount = 0;
-      supabaseMockState.onPush = async () => {
+      apiMockState.onPush = async () => {
         pushCallCount += 1;
         await new Promise((resolve) => setTimeout(resolve, 20));
       };
