@@ -19,7 +19,7 @@ npm start
 
 Create `mobile/.env` from `mobile/.env.example` and set `EXPO_PUBLIC_API_BASE_URL` to the API's HTTPS origin. Android cleartext traffic is disabled, so expose a local development API through an HTTPS tunnel/reverse proxy rather than a raw HTTP LAN address. The mobile app never receives `MONGODB_URI`, `JWT_SECRET`, or `DATA_ENCRYPTION_KEY`.
 
-Configure `EXPO_PUBLIC_API_BASE_URL` in EAS `preview`/`production` environments for cloud builds. The GitHub Android workflow defaults to `https://sakhinidhi-api.onrender.com`; set the same name as a repository Actions **variable** only if Render assigned a different service URL. Keep database credentials and signing secrets server-side; do not add them to `EXPO_PUBLIC_` variables.
+Configure `EXPO_PUBLIC_API_BASE_URL` in EAS `preview`/`production` environments for cloud builds. The GitHub Android workflow uses the repository Actions **variable** `EXPO_PUBLIC_API_BASE_URL` (currently `https://sakhinidhi-2.onrender.com`). Keep database credentials and signing secrets server-side; do not add them to `EXPO_PUBLIC_` variables.
 
 Development builds may use the local demo mode. Authenticated releases need a reachable API and a registered SHG. The API runs separately from the Expo app; see the root README for MongoDB setup, seeding, and import steps.
 

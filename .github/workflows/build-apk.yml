@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'mobile/**'
+      - 'README.md'
       - 'render.yaml'
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
@@ -27,7 +28,7 @@ jobs:
     name: Build SakhiNidhi React Native APK & AAB
     runs-on: ubuntu-latest
     env:
-      EXPO_PUBLIC_API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL || 'https://sakhinidhi-api.onrender.com' }}
+      EXPO_PUBLIC_API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL || 'https://sakhinidhi-2.onrender.com' }}
       EXPO_PUBLIC_LOCAL_DEMO_MODE: 'false'
 
     steps:

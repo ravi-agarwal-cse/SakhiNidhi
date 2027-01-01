@@ -40,7 +40,7 @@ SakhiNidhi is engineered specifically for tribal women Self-Help Group (SHG) tre
 - **Frontend:** React 19, Vite, Tailwind CSS (Mobile-First responsive tokens)
 - **Local Source of Truth (Offline):** Dexie.js (IndexedDB)
 - **Cloud Sync:** Standalone Node.js API, MongoDB, Argon2id authentication, Socket.IO change notifications, and ordered offline sync
-- **Mobile Packaging & OTA Updates:** `@capacitor/core`, `@capacitor/cli` (`capacitor.config.json`)
+- **Android App:** React Native, Expo, SQLite (`expo-sqlite`), and Expo SecureStore
 - **PWA & Offline Service Worker:** `vite-plugin-pwa` with precache & runtime Google Font caching
 - **Internationalization:** `i18next` + `react-i18next`
 - **Voice Synthesis & Input:** Web Speech API (hi-IN) + custom Hindi number parser
@@ -56,8 +56,8 @@ SakhiNidhi is engineered specifically for tribal women Self-Help Group (SHG) tre
 
 Requirements: Node.js 20.19+ and a MongoDB deployment that supports transactions (MongoDB Atlas or a replica set).
 
-1. Copy `.env.example` to `.env` and set `MONGODB_URI`, `JWT_SECRET` (at least 32 random bytes), and `DATA_ENCRYPTION_KEY` (64 hex characters). Generate two independent values with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. The API also reads `server/.env` for deployments where the root project is not present. Keep both files private.
-2. Set `VITE_API_BASE_URL` to the public API origin and list the website/mobile origins in `CORS_ORIGINS`. Android builds require an HTTPS API origin because cleartext network traffic is disabled; use a local HTTPS tunnel/reverse proxy during device development rather than a raw HTTP LAN address.
+1. Copy `.env.example` to `.env`. Set `MONGODB_URI`, `JWT_SECRET` (at least 32 bytes), and `DATA_ENCRYPTION_KEY` (64 hexadecimal characters). Generate independent keys with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. The API also reads `server/.env` when run as a standalone service. Keep all `.env` files private; only commit the blank `.env.example` templates.
+2. Set `VITE_API_BASE_URL` to the API origin and `CORS_ORIGINS` to the exact website origins (comma-separated, no trailing slash). Android builds require an HTTPS API origin; use an HTTPS tunnel/reverse proxy for local device development.
 3. Install and start the API and website:
 
 ```bash
@@ -68,7 +68,7 @@ npm run api:start
 npm run dev
 ```
 
-Open `http://localhost:5173`. Use `npm test`, `npm run api:test`, and `npm run lint` for validation. The default web build is local-demo-only; `npm run build:authenticated` builds the API-connected client when `VITE_API_BASE_URL` is configured.
+Open `http://localhost:5173`. For mobile development, create `mobile/.env` from `mobile/.env.example`, set `EXPO_PUBLIC_API_BASE_URL`, then run `cd mobile`, `npm ci`, and `npm start`. Use `npm test -- --exclude 'tests/e2e/**'`, `npm run api:test`, and `npm run lint` for validation. The default web build is local-demo-only; `npm run build:authenticated` builds the API-connected client.
 
 ### Role login
 
@@ -78,7 +78,7 @@ Group officers authenticate with their own role ID and password; members use the
 
 ## 📊 Pre-Loaded Demo Data & Features
 
-The app automatically seeds a realistic 3-month history for instant demonstration:
+Run `npm run db:seed` with the `SEED_*` values configured to create this idempotent demonstration dataset:
 - **1 SHG:** *Sakhi Mandal, Jamshedpur block* (Sundarnagar, East Singhbhum)
 - **10 Tribal Members:** Sita Hansda (Leader), Parvati Murmu (Treasurer), Malati Soren, Sumitra Tudu, Birbaha Hembram, Jasmani Mundu, Sukurmani Purty, Salomi Soy, Champa Samad, Mani Gagrai.
 - **3 Months of Weekly Meetings:** 12 locked weekly meetings with ~90% attendance and ₹100 weekly savings per member.
@@ -124,47 +124,37 @@ Import is scoped to one group per run and idempotent. Include the group's `finan
 
 ## ☁️ Deploy the MongoDB API to Render
 
-The root [`render.yaml`](./render.yaml) defines a Render Blueprint for the API. After pushing `main` to GitHub:
+The root [`render.yaml`](./render.yaml) defines the Node.js API service. The live API is `https://sakhinidhi-2.onrender.com` and its health endpoint is [`/health`](https://sakhinidhi-2.onrender.com/health).
 
-1. In Render, choose **New → Blueprint**, connect this GitHub repository, and select the `main` branch. Render reads `render.yaml`, installs `server/package-lock.json`, and deploys the API as `sakhinidhi-api` in Singapore. Later pushes to `main` automatically redeploy it.
-2. When prompted for environment values, enter `MONGODB_URI` for the same MongoDB cluster and `MONGODB_DATABASE` used by the local seed. Set `DATA_ENCRYPTION_KEY` to the exact same value as the local key so existing financial records remain readable. Set `CORS_ORIGINS` to the deployed website's exact origin(s), comma-separated with no trailing slash. Render generates `JWT_SECRET`.
-3. In MongoDB Atlas, allow network connections from the Render service's outbound IP addresses. Find them in the Render service's settings and add them to Atlas **Network Access**. Do not expose MongoDB credentials in GitHub, the website, or the APK.
-4. Wait for the Render service health check to pass at `https://sakhinidhi-api.onrender.com/health`. If Render assigns a different hostname, set the repository Actions variable `EXPO_PUBLIC_API_BASE_URL` to that HTTPS API origin.
+The Render service is connected to this repository's `main` branch. It builds from `server/` with `npm ci`, starts with `npm start`, and redeploys on each commit. Configure these values in the Render service environment—not in GitHub, the website, or the APK:
 
-The Android GitHub Actions build defaults to `https://sakhinidhi-api.onrender.com`; the optional `EXPO_PUBLIC_API_BASE_URL` repository variable overrides it. APKs contain only the public API URL, never MongoDB or API signing/encryption secrets. Free Render instances can sleep when idle and may take time to respond to the first request.
+- `MONGODB_URI` and `MONGODB_DATABASE` for the MongoDB database that contains the seed data.
+- `JWT_SECRET`, generated by Render.
+- `DATA_ENCRYPTION_KEY`, matching the key used to encrypt existing financial data.
+- `CORS_ORIGINS`, containing the deployed website origin(s), comma-separated.
+
+Render supplies `PORT`. Atlas **Network Access** must allow the Render service to reach the cluster. The free Render service may sleep while idle, so its first request after inactivity can be slow.
+
+### GitHub Actions and automatic builds
+
+- **Website and MongoDB API CI** runs on pushes to `main` and pull requests. It installs website, mobile, and API dependencies; runs tests and lint; and builds the authenticated website. Its MongoDB integration test uses a temporary GitHub Actions MongoDB service.
+- **Build React Native Android APK & AAB** runs on `main` when `mobile/**`, `README.md`, `render.yaml`, or the workflow changes. It also supports manual runs from **Actions → Build React Native Android APK & AAB → Run workflow**.
+- The repository Actions variable `EXPO_PUBLIC_API_BASE_URL` is set to `https://sakhinidhi-2.onrender.com`. The APK receives only this public API origin. Never put `MONGODB_URI`, `JWT_SECRET`, `DATA_ENCRYPTION_KEY`, or seed passwords in `EXPO_PUBLIC_*` variables.
+- A successful Android run uploads APK/AAB artifacts and publishes the APK at `public/downloads/sakhinidhi.apk`. The current workflow uses debug signing; use a production signing key before distributing a Play Store release.
+
+On a push to `main`, Render deploys the backend directly from GitHub and CI runs independently. Render's auto-deploy does not wait for CI to pass.
 
 ## 🚢 Deploy the website on Vercel
 
-1. Push your repository to GitHub:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial SakhiNidhi production build"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/sakhinidhi.git
-   git push -u origin main
-   ```
-2. Go to [Vercel](https://vercel.com/) and click **"Add New Project"**.
-3. Import your GitHub repository.
-4. Framework preset: **Vite** (Root Directory: `./`).
-5. Configure `VITE_API_BASE_URL` to the Render API origin in the Vercel project. Add the Vercel site origin to the Render service's `CORS_ORIGINS`; never add `MONGODB_URI`, `JWT_SECRET`, or `DATA_ENCRYPTION_KEY` to Vite-prefixed variables.
+1. In [Vercel](https://vercel.com/), import `ravi-agarwal-cse/SakhiNidhi` with the repository root as the project root.
+2. Configure `VITE_API_BASE_URL=https://sakhinidhi-2.onrender.com` and use `npm run build:authenticated` for an API-connected website build.
+3. Add the deployed Vercel site origin to Render's `CORS_ORIGINS`. Never add `MONGODB_URI`, `JWT_SECRET`, or `DATA_ENCRYPTION_KEY` to Vite-prefixed variables.
 
 ---
 
 ## 📱 Generating Downloadable Android APK & Over-The-Air (OTA) Updates
 
-### Option A: GitHub Actions Android build
-Push changes to `main` that include `mobile/**`, `render.yaml`, or the Android workflow to build the APK and AAB. After the workflow succeeds, the APK is published at `public/downloads/sakhinidhi.apk` and both artifacts are available from the GitHub Actions run. The first deployment has no APK download until this build completes.
-
-### Option B: Cloud Build with PWABuilder (Zero Local Tools)
-1. Open [PWABuilder](https://www.pwabuilder.com/) in your browser.
-2. Enter your live Vercel URL and click **Start**.
-3. Click **Package for Stores** -> **Android** -> **Build APK**.
-4. Replace `public/downloads/sakhinidhi.apk` with the signed production APK.
-
-### Option C: Capacitor Live Updates (OTA)
-- Configured in `capacitor.config.json` with App ID `org.sakhinidhi.app`.
-- Supports Over-The-Air (OTA) updates using Capgo or Ionic Appflow so code updates can be pushed to installed phones without re-installing the APK.
+Push a change to `mobile/**`, `README.md`, `render.yaml`, or `.github/workflows/build-apk.yml` on `main` to start the Android workflow. After it succeeds, download APK/AAB from the Actions run; the APK is also published as a GitHub release and at `public/downloads/sakhinidhi.apk`. The first build creates the downloadable APK.
 
 ---
 
