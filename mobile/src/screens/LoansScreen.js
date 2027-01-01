@@ -28,11 +28,12 @@ import { calculateMonthlyInterest, evaluateLoanEligibility, generateRepaymentSch
 import { colors } from '../theme/colors';
 import Text from '../components/LocalizedText';
 import QrReceiptModal from '../components/QrReceiptModal';
+import { localizeText } from '../services/textLocalization';
 
 const GROUP_ID = 1;
 const PURPOSE_KEYS = ['farming', 'livestock', 'shop', 'tools', 'school', 'other'];
 
-const LoanCardItem = React.memo(({ item, t, onOpenReceipt }) => {
+const LoanCardItem = React.memo(({ item, t, language, onOpenReceipt }) => {
   const remaining = Number(item.remaining_principal ?? item.principal) || 0;
   const interest = calculateMonthlyInterest(remaining, item.interest_rate ?? 2);
   const monthlyEmi = generateRepaymentSchedule(
@@ -43,16 +44,20 @@ const LoanCardItem = React.memo(({ item, t, onOpenReceipt }) => {
   )[0]?.totalDue || 0;
   const status = item.status || 'active';
   const badgeKey = status === 'overdue' ? 'loans.overdue_badge' : status === 'paid' || status === 'closed' ? 'loans.paid_badge' : 'loans.active_badge';
+  const borrowerName = localizeText(item.borrower_name, language);
+  const purposeLabel = PURPOSE_KEYS.includes(item.purpose)
+    ? t(`loans.${item.purpose}`)
+    : localizeText(item.purpose, language);
 
   return (
     <View style={styles.loanCard}>
       <View style={styles.cardTop}>
         <View style={styles.memberInfo}>
           <View style={[styles.avatar, { backgroundColor: item.avatar_color || '#165A3E' }]}>
-            <Text style={styles.avatarText}>{item.borrower_name?.substring(0, 2)}</Text>
+            <Text style={styles.avatarText}>{Array.from(borrowerName).slice(0, 2).join('')}</Text>
           </View>
           <View>
-            <Text style={styles.borrowerName}>{item.borrower_name}</Text>
+            <Text style={styles.borrowerName}>{borrowerName}</Text>
             <Text style={styles.tenureText}>{item.tenure_months} {t('loans.months')}</Text>
           </View>
         </View>
@@ -62,6 +67,12 @@ const LoanCardItem = React.memo(({ item, t, onOpenReceipt }) => {
           <Text style={styles.badgeText}>{t(badgeKey)}</Text>
         </View>
       </View>
+
+      {purposeLabel ? (
+        <Text style={styles.purposeText}>
+          {t('loans.purpose')}: {purposeLabel}
+        </Text>
+      ) : null}
 
       <View style={styles.detailsRow}>
         <View style={styles.detailItem}>
@@ -98,7 +109,7 @@ const LoanCardItem = React.memo(({ item, t, onOpenReceipt }) => {
 });
 
 export default function LoansScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [loans, setLoans] = useState([]);
   const [members, setMembers] = useState([]);
   const [fundBalance, setFundBalance] = useState(0);
@@ -298,8 +309,15 @@ export default function LoansScreen() {
 
   const keyExtractor = useCallback((item) => String(item.id), []);
   const renderItem = useCallback(
-    ({ item }) => <LoanCardItem item={item} t={t} onOpenReceipt={handleOpenLoanReceipt} />,
-    [handleOpenLoanReceipt, t]
+    ({ item }) => (
+      <LoanCardItem
+        item={item}
+        t={t}
+        language={i18n.language}
+        onOpenReceipt={handleOpenLoanReceipt}
+      />
+    ),
+    [handleOpenLoanReceipt, i18n.language, t]
   );
   const getItemLayout = useCallback((data, index) => ({
     length: 142,
@@ -387,7 +405,7 @@ export default function LoansScreen() {
                       style={[styles.memberChip, active && styles.memberChipActive]}
                     >
                       <Text style={[styles.memberChipText, active && styles.memberChipTextActive]}>
-                        {`${m.name} (₹${m.total_savings})`}
+                        {`${localizeText(m.name, i18n.language)} (₹${m.total_savings})`}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -560,6 +578,7 @@ const styles = StyleSheet.create({
   },
   avatarText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
   borrowerName: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
+  purposeText: { color: '#475569', fontSize: 11, fontWeight: '700', marginTop: 4 },
   tenureText: { fontSize: 11, color: '#64748B', marginTop: 1 },
   badge: {
     flexDirection: 'row',

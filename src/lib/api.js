@@ -153,10 +153,11 @@ export async function logoutApiSession() {
 export function subscribeApiChanges(onChange) {
   if (!isApiConfigured || !getAccessToken()) return () => {};
   const socket = io(apiBaseUrl, {
-    auth: { token: getAccessToken() },
+    auth: (callback) => callback({ token: getAccessToken() }),
     reconnection: true,
     transports: ['websocket', 'polling']
   });
   socket.on('sync:changed', onChange);
+  socket.on('connect', onChange);
   return () => socket.disconnect();
 }

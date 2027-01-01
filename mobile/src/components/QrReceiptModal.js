@@ -9,9 +9,10 @@ import { colors } from '../theme/colors';
 import Text from './LocalizedText';
 import { generateQrSvg } from '../services/qrCode';
 import { buildOfflineReceiptPayload, shareMemberReceiptPdf } from '../services/receiptPdf';
+import { localizeText } from '../services/textLocalization';
 
 export default function QrReceiptModal({ visible, onClose, receiptData }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [sharing, setSharing] = useState(false);
 
   const { qrSvg, sig } = useMemo(() => {
@@ -67,11 +68,11 @@ export default function QrReceiptModal({ visible, onClose, receiptData }) {
             <View style={styles.summaryBox}>
               <View style={styles.row}>
                 <Text style={styles.label}>{t('ckyc.full_name', { defaultValue: 'Member' })}</Text>
-                <Text style={styles.val}>{receiptData.memberName}</Text>
+                <Text style={styles.val}>{localizeText(receiptData.memberName, i18n.language)}</Text>
               </View>
               <View style={styles.row}>
                 <Text style={styles.label}>{t('members.role_label', { defaultValue: 'Position' })}</Text>
-                <Text style={styles.val}>{receiptData.role || 'सदस्य'}</Text>
+                <Text style={styles.val}>{localizeText(receiptData.role || 'सदस्य', i18n.language)}</Text>
               </View>
               {Number(receiptData.amount) > 0 ? (
                 <View style={styles.row}>

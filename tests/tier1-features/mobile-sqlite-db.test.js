@@ -4,6 +4,9 @@ vi.mock('expo-sqlite', () => import('../mocks/expo-sqlite.mock.js'));
 
 import {
   addMember,
+  disburseLoan,
+  getGroupSummary,
+  getLoansWithRemaining,
   getDatabase,
   getMembers,
   isMemberStrictlyVerified,
@@ -176,5 +179,47 @@ describe('Tier 1: Mobile SQLite Database Engine & Relational Schema', () => {
     expect(await getMembers(1, { includeInactive: true })).toContainEqual(
       expect.objectContaining({ id: member.id, active: 0 })
     );
+  });
+
+  it('ignores reversed savings and repayments when validating loan eligibility and fund balance', async () => {
+    const db = await getDatabase();
+    for (let memberId = 1; memberId <= 10; memberId += 1) {
+      await db.runAsync(
+        `INSERT INTO savings (group_id, member_id, amount, date, reversed, synced)
+         VALUES (1, ?, 1000, '2026-12-01', 0, 0);`,
+        [memberId]
+      );
+    }
+    await db.runAsync(
+      `INSERT INTO savings (group_id, member_id, amount, date, reversed, synced)
+       VALUES (1, 1, 5000, '2026-12-02', 1, 0);`
+    );
+    await db.runAsync(
+      `INSERT INTO repayments (
+        loan_id, member_id, meeting_id, amount, principal_paid, interest_paid, date, synced, reversed
+       ) VALUES (1, 3, 0, 5000, 5000, 0, '2026-12-02', 0, 1);`
+    );
+
+    const summary = await getGroupSummary(1);
+    expect(summary.savingsTotal).toBe(10000);
+    expect(summary.repaymentsTotal).toBe(0);
+    expect(summary.fundBalance).toBe(5000);
+    await expect(disburseLoan({
+      group_id: 1,
+      member_id: 1,
+      principal: 3001,
+      tenure_months: 4
+    })).rejects.toThrow(/eligibility limit/);
+
+    const loan = await disburseLoan({
+      group_id: 1,
+      member_id: 1,
+      principal: 3000,
+      tenure_months: 4
+    });
+    expect(loan).toMatchObject({ member_id: 1, principal: 3000, status: 'active' });
+
+    const loans = await getLoansWithRemaining(1);
+    expect(loans.find((item) => item.id === 1).remaining_principal).toBe(5000);
   });
 });

@@ -18,6 +18,7 @@ import {
 import Svg, { Path, SvgXml } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { useTranslation } from 'react-i18next';
 import {
   getRoleCredentialsSummary,
@@ -51,8 +52,16 @@ import { getMemberAccessContext } from '../services/memberIdentity';
 import { requestCameraPermission, requestMediaLibraryPermission } from '../services/permissions';
 import { colors } from '../theme/colors';
 import Text from '../components/LocalizedText';
+import { localizeText, transliterateInput } from '../services/textLocalization';
 
 const GROUP_ID = 1;
+const TRANSLITERATED_FIELDS = new Set(['village', 'address']);
+
+function localizedPreview(value, language) {
+  const text = String(value ?? '');
+  const localized = localizeText(text, language);
+  return localized && localized !== text ? localized : null;
+}
 
 const emptyForm = {
   name: '',
@@ -165,9 +174,13 @@ const DocBadge = ({ label, ok }) => (
   </View>
 );
 
-const CkycMemberItem = React.memo(({ item, onEdit, t, mode = 'privileged', isSelf = false }) => {
+const CkycMemberItem = React.memo(({ item, onEdit, t, language, mode = 'privileged', isSelf = false }) => {
   const verified = isMemberStrictlyVerified(item);
   const hasPan = Boolean(item.has_no_pan) || Boolean(item.pan_doc);
+  const name = localizeText(item.name, language);
+  const role = localizeText(item.role || t('ckyc.role_member'), language);
+  const village = localizeText(item.village, language);
+  const address = localizeText(item.address, language);
 
   // Normal members see every other person as a name only. Their own card can
   // show basic contact details, but never financial or document data.
@@ -182,17 +195,17 @@ const CkycMemberItem = React.memo(({ item, onEdit, t, mode = 'privileged', isSel
         <View style={styles.cardTop}>
           <View style={styles.memberLeft}>
             <View style={[styles.avatar, { backgroundColor: item.avatar_color || '#165A3E' }]}>
-              <Text style={styles.avatarText}>{item.name?.substring(0, 2)}</Text>
+              <Text style={styles.avatarText}>{Array.from(name).slice(0, 2).join('')}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.memberName}>{item.name}</Text>
-              <Text style={styles.memberRole}>{item.role || 'सदस्य'}</Text>
+              <Text style={styles.memberName}>{name}</Text>
+              <Text style={styles.memberRole}>{role}</Text>
               {isSelf ? (
                 <>
                   <Text style={styles.memberRole}>{item.phone || '—'}</Text>
                   {item.address || item.village ? (
                     <Text style={styles.memberAddress} numberOfLines={1}>
-                      {[item.village, item.address].filter(Boolean).join(', ')}
+                      {[village, address].filter(Boolean).join(', ')}
                     </Text>
                   ) : null}
                 </>
@@ -224,16 +237,16 @@ const CkycMemberItem = React.memo(({ item, onEdit, t, mode = 'privileged', isSel
       <View style={styles.cardTop}>
         <View style={styles.memberLeft}>
           <View style={[styles.avatar, { backgroundColor: item.avatar_color || '#165A3E' }]}>
-            <Text style={styles.avatarText}>{item.name?.substring(0, 2)}</Text>
+            <Text style={styles.avatarText}>{Array.from(name).slice(0, 2).join('')}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.memberName}>{item.name}</Text>
+            <Text style={styles.memberName}>{name}</Text>
             <Text style={styles.memberRole}>
-              {item.role || t('ckyc.role_member')} • {item.phone || '—'}
+              {role} • {item.phone || '—'}
             </Text>
             {item.address ? (
               <Text style={styles.memberAddress} numberOfLines={1}>
-                {item.address}
+                {address}
               </Text>
             ) : null}
           </View>
@@ -269,7 +282,7 @@ const CkycMemberItem = React.memo(({ item, onEdit, t, mode = 'privileged', isSel
   );
 });
 
-function Field({ label, value, onChangeText, placeholder, keyboardType, multiline, maxLength, secureTextEntry }) {
+function Field({ label, value, onChangeText, placeholder, keyboardType, multiline, maxLength, secureTextEntry, preview }) {
   return (
     <View style={styles.fieldWrap}>
       <Text style={styles.inputLabel}>{label}</Text>
@@ -284,6 +297,7 @@ function Field({ label, value, onChangeText, placeholder, keyboardType, multilin
         maxLength={maxLength}
         secureTextEntry={Boolean(secureTextEntry)}
       />
+      {preview ? <Text style={styles.localizedPreview}>{preview}</Text> : null}
     </View>
   );
 }
@@ -448,7 +462,7 @@ function SignaturePadModal({ visible, onClose, onSave, t }) {
 }
 
 export default function CkycScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [members, setMembers] = useState([]);
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -587,24 +601,50 @@ export default function CkycScreen() {
   }, []);
 
   const setField = useCallback((key, value) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  }, []);
+    const nextValue = TRANSLITERATED_FIELDS.has(key)
+      ? transliterateInput(value, i18n.language)
+      : value;
+    setForm((prev) => ({ ...prev, [key]: nextValue }));
+  }, [i18n.language]);
 
   const pickDocument = useCallback(async (field, source) => {
-    const permitted = source === 'camera'
-      ? await requestCameraPermission()
-      : await requestMediaLibraryPermission();
-    if (!permitted) return;
+    try {
+      const permitted = source === 'camera'
+        ? await requestCameraPermission()
+        : await requestMediaLibraryPermission();
+      if (!permitted) return;
 
-    const options = { allowsEditing: true, quality: 0.6 };
-    const result = source === 'camera'
-      ? await ImagePicker.launchCameraAsync(options)
-      : await ImagePicker.launchImageLibraryAsync(options);
+      const options = {
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.7,
+        exif: false
+      };
+      const result = source === 'camera'
+        ? await ImagePicker.launchCameraAsync(options)
+        : await ImagePicker.launchImageLibraryAsync(options);
 
-    if (!result.canceled && result.assets?.[0]?.uri) {
-      setField(field, result.assets[0].uri);
+      const imageUri = result.assets?.[0]?.uri;
+      if (result.canceled || !imageUri) return;
+
+      const compressed = await ImageManipulator.manipulateAsync(
+        imageUri,
+        [{ resize: { width: 1600 } }],
+        { compress: 0.65, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+      );
+      if (!compressed.base64) throw new Error('The selected image could not be compressed.');
+      setField(field, `data:image/jpeg;base64,${compressed.base64}`);
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      console.warn('Unable to capture or select CKYC document.', error.message);
+      Alert.alert(
+        t('common.save_error', { defaultValue: 'Could not save. Please try again.' }),
+        error.message || t('permissions.camera_message', {
+          defaultValue: 'Please allow camera or photo access and try again.'
+        })
+      );
     }
-  }, [setField]);
+  }, [setField, t]);
 
   const handleSave = useCallback(async (verify) => {
     const name = form.name.trim();
@@ -741,9 +781,12 @@ export default function CkycScreen() {
         : [m.name, m.phone, m.village, m.address, m.aadhaar_number];
       return searchable
         .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(term));
+        .some((v) =>
+          [String(v), localizeText(v, i18n.language)]
+            .some((text) => text.toLowerCase().includes(term))
+        );
     });
-  }, [access.isMember, filter, members, search]);
+  }, [access.isMember, filter, i18n.language, members, search]);
 
   const verifiedCount = members.filter((m) => isMemberStrictlyVerified(m)).length;
   const keyExtractor = useCallback((item) => String(item.id), []);
@@ -752,10 +795,11 @@ export default function CkycScreen() {
       item={item}
       onEdit={openEdit}
       t={t}
+      language={i18n.language}
       mode={access.isMember ? 'member' : 'privileged'}
       isSelf={access.isMember && Number(item.id) === Number(access.selfMemberId)}
     />
-  ), [access.isMember, access.selfMemberId, openEdit, t]);
+  ), [access.isMember, access.selfMemberId, i18n.language, openEdit, t]);
 
   const getItemLayout = useCallback((data, index) => ({
     length: 192,
@@ -845,6 +889,7 @@ export default function CkycScreen() {
               onChangeText={(v) => setField('name', v)}
               placeholder={t('ckyc.name_placeholder')}
               maxLength={100}
+              preview={localizedPreview(form.name, i18n.language)}
             />
             {access.canSetMemberPin ? (
               <Field
@@ -865,6 +910,7 @@ export default function CkycScreen() {
               onChangeText={(v) => setField('guardian_name', v)}
               placeholder={t('ckyc.guardian_placeholder')}
               maxLength={100}
+              preview={localizedPreview(form.guardian_name, i18n.language)}
             />
             <Field
               label={t('ckyc.mobile_no')}
@@ -916,14 +962,14 @@ export default function CkycScreen() {
             />
             <Field
               label={t('ckyc.village')}
-              value={form.village}
+              value={localizeText(form.village, i18n.language)}
               onChangeText={(v) => setField('village', v)}
               placeholder={t('members.village_label')}
               maxLength={100}
             />
             <Field
               label={t('ckyc.address')}
-              value={form.address}
+              value={localizeText(form.address, i18n.language)}
               onChangeText={(v) => setField('address', v)}
               placeholder={t('ckyc.address_placeholder')}
               multiline
@@ -1007,6 +1053,7 @@ export default function CkycScreen() {
               onChangeText={(v) => setField('bank_name', v)}
               placeholder={t('ckyc.bank_name')}
               maxLength={100}
+              preview={localizedPreview(form.bank_name, i18n.language)}
             />
             <Field
               label={t('ckyc.account_no')}
@@ -1330,6 +1377,7 @@ const styles = StyleSheet.create({
   },
   multilineInput: { minHeight: 56, textAlignVertical: 'top' },
   helperText: { fontSize: 10, color: '#64748B', fontWeight: '600', marginTop: 6 },
+  localizedPreview: { fontSize: 12, color: colors.primary, fontWeight: '700', marginTop: 4 },
   noPanRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
   noPanText: { fontSize: 12, fontWeight: '700', color: '#475569', flex: 1 },
   docWrap: { marginTop: 10 },

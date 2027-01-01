@@ -27,59 +27,67 @@ import { getDatabase, getGroupSummary, getLoansWithRemaining, lockMeetingAtomic,
 import { getMemberAccessContext } from '../services/memberIdentity';
 import { listenForVoiceCommand } from '../services/voice';
 import { calculateAccruedInterestDue } from '../services/finance';
+import { applyAmountToPresentMembers } from '../services/meetingAmounts';
 import { colors } from '../theme/colors';
 import Text from '../components/LocalizedText';
 import QrReceiptModal from '../components/QrReceiptModal';
+import { localizeText } from '../services/textLocalization';
 
 const GROUP_ID = 1;
 const DEFAULT_SAVING = 100;
 
 // Memoized Attendance Card (Step 1)
-const AttendanceMemberCard = React.memo(({ item, isPresent, onToggle, labels }) => (
-  <TouchableOpacity
-    activeOpacity={0.8}
-    onPress={() => onToggle(item.id)}
-    style={[styles.memberCard, isPresent ? styles.presentCard : styles.absentCard]}
-  >
-    <View style={[styles.avatar, { backgroundColor: item.avatar_color || '#165A3E' }]}>
-      <Text style={styles.avatarText}>{item.name?.substring(0, 2)}</Text>
-    </View>
-    <Text style={styles.memberName} numberOfLines={1}>{item.name}</Text>
-    <Text style={[styles.statusText, { color: isPresent ? '#065F46' : '#991B1B' }]}>
-      {isPresent ? labels.present : labels.absent}
-    </Text>
-  </TouchableOpacity>
-));
+const AttendanceMemberCard = React.memo(({ item, isPresent, onToggle, labels, language }) => {
+  const name = localizeText(item.name, language);
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => onToggle(item.id)}
+      style={[styles.memberCard, isPresent ? styles.presentCard : styles.absentCard]}
+    >
+      <View style={[styles.avatar, { backgroundColor: item.avatar_color || '#165A3E' }]}>
+        <Text style={styles.avatarText}>{Array.from(name).slice(0, 2).join('')}</Text>
+      </View>
+      <Text style={styles.memberName} numberOfLines={1}>{name}</Text>
+      <Text style={[styles.statusText, { color: isPresent ? '#065F46' : '#991B1B' }]}>
+        {isPresent ? labels.present : labels.absent}
+      </Text>
+    </TouchableOpacity>
+  );
+});
 
 // Memoized Savings Card (Step 2) with per-member editable amount
-const SavingsMemberCard = React.memo(({ item, isPresent, amount, onChangeAmount, onFocusAmount }) => (
-  <View style={[styles.memberCard, !isPresent && { opacity: 0.4 }]}>
-    <View style={[styles.avatar, { backgroundColor: item.avatar_color || '#165A3E' }]}>
-      <Text style={styles.avatarText}>{item.name?.substring(0, 2)}</Text>
+const SavingsMemberCard = React.memo(({ item, isPresent, amount, onChangeAmount, onFocusAmount, language }) => {
+  const name = localizeText(item.name, language);
+  return (
+    <View style={[styles.memberCard, !isPresent && { opacity: 0.4 }]}>
+      <View style={[styles.avatar, { backgroundColor: item.avatar_color || '#165A3E' }]}>
+        <Text style={styles.avatarText}>{Array.from(name).slice(0, 2).join('')}</Text>
+      </View>
+      <Text style={styles.memberName} numberOfLines={1}>{name}</Text>
+      <View style={styles.amountInputWrap}>
+        <Text style={styles.rupeeSign}>₹</Text>
+        <TextInput
+          style={styles.amountInput}
+          value={String(isPresent ? amount : 0)}
+          onChangeText={(v) => onChangeAmount(item.id, v)}
+          onFocus={() => onFocusAmount(item.id)}
+          keyboardType="number-pad"
+          editable={isPresent}
+          maxLength={6}
+          selectTextOnFocus
+        />
+      </View>
     </View>
-    <Text style={styles.memberName} numberOfLines={1}>{item.name}</Text>
-    <View style={styles.amountInputWrap}>
-      <Text style={styles.rupeeSign}>₹</Text>
-      <TextInput
-        style={styles.amountInput}
-        value={String(isPresent ? amount : 0)}
-        onChangeText={(v) => onChangeAmount(item.id, v)}
-        onFocus={() => onFocusAmount(item.id)}
-        keyboardType="number-pad"
-        editable={isPresent}
-        maxLength={6}
-        selectTextOnFocus
-      />
-    </View>
-  </View>
-));
+  );
+});
 
 // Memoized Loan Repayment Card (Step 3)
-const LoanRepaymentCard = React.memo(({ item, isPaid, suggested, onRepay, labels }) => (
+const LoanRepaymentCard = React.memo(({ item, isPaid, suggested, onRepay, labels, language }) => (
   <View style={styles.loanCard}>
     <View style={{ flex: 1, marginRight: 10 }}>
       <Text style={styles.loanBorrower} numberOfLines={1} ellipsizeMode="tail">
-        {item.borrower_name}
+        {localizeText(item.borrower_name, language)}
       </Text>
       <Text style={styles.loanDetails} numberOfLines={2} ellipsizeMode="tail">
         {labels.principal}: ₹{Number(item.remaining_principal ?? item.principal).toLocaleString('en-IN')} • {labels.interest} {item.interest_rate || 2}%
@@ -103,6 +111,7 @@ export default function MeetingScreen({ navigation }) {
   const [members, setMembers] = useState([]);
   const [attendance, setAttendance] = useState({});
   const [savings, setSavings] = useState({});
+  const [bulkSavingsAmount, setBulkSavingsAmount] = useState('');
   const [activeLoans, setActiveLoans] = useState([]);
   const [repaymentHistory, setRepaymentHistory] = useState([]);
   const [repayments, setRepayments] = useState({});
@@ -195,6 +204,19 @@ export default function MeetingScreen({ navigation }) {
     const cleaned = String(rawValue).replace(/[^0-9]/g, '');
     setSavings((prev) => ({ ...prev, [memberId]: cleaned }));
   }, []);
+
+  const handleApplyBulkSavings = useCallback(() => {
+    if (!bulkSavingsAmount) {
+      Alert.alert(t('meeting.bulk_amount_required', {
+        defaultValue: 'Enter an amount to apply.'
+      }));
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSavings((current) =>
+      applyAmountToPresentMembers(bulkSavingsAmount, members, attendance, current)
+    );
+  }, [attendance, bulkSavingsAmount, members, t]);
 
   const handleFocusAmount = useCallback((memberId) => {
     lastSavingMemberRef.current = memberId;
@@ -429,13 +451,21 @@ export default function MeetingScreen({ navigation }) {
     }
   }, [attendance, commitMeeting, currentStep, handleNextStep, i18n.language, members, navigation, pendingLockConfirmation, t]);
 
+  const voiceMembers = useMemo(
+    () => members.map((member) => ({
+      ...member,
+      name: localizeText(member.name, i18n.language)
+    })),
+    [i18n.language, members]
+  );
+
   const handleVoice = useCallback(async () => {
     if (listening) return;
     setListening(true);
     try {
       const result = await listenForVoiceCommand({
         lang: i18n.language || 'hi',
-        members,
+        members: voiceMembers,
         context: 'meeting',
         onResult: (res) => applyVoiceCommand(res.command)
       });
@@ -447,7 +477,7 @@ export default function MeetingScreen({ navigation }) {
     } finally {
       setListening(false);
     }
-  }, [applyVoiceCommand, i18n.language, listening, members, t]);
+  }, [applyVoiceCommand, i18n.language, listening, t, voiceMembers]);
 
   const handleLockMeeting = useCallback(() => {
     if (lockInFlightRef.current) return;
@@ -480,8 +510,9 @@ export default function MeetingScreen({ navigation }) {
       isPresent={attendance[item.id] === 'present'}
       onToggle={handleToggleAttendance}
       labels={labels}
+      language={i18n.language}
     />
-  ), [attendance, handleToggleAttendance, labels]);
+  ), [attendance, handleToggleAttendance, i18n.language, labels]);
 
   const renderSavingsItem = useCallback(({ item }) => (
     <SavingsMemberCard
@@ -490,8 +521,9 @@ export default function MeetingScreen({ navigation }) {
       amount={savings[item.id] ?? DEFAULT_SAVING}
       onChangeAmount={handleAmountChange}
       onFocusAmount={handleFocusAmount}
+      language={i18n.language}
     />
-  ), [attendance, handleAmountChange, handleFocusAmount, savings]);
+  ), [attendance, handleAmountChange, handleFocusAmount, i18n.language, savings]);
 
   const renderRepaymentItem = useCallback(({ item }) => {
     const remaining = Number(item.remaining_principal ?? item.principal) || 0;
@@ -506,9 +538,10 @@ export default function MeetingScreen({ navigation }) {
         suggested={suggested}
         onRepay={handleRepay}
         labels={labels}
+        language={i18n.language}
       />
     );
-  }, [handleRepay, labels, repaymentHistory, repayments]);
+  }, [handleRepay, i18n.language, labels, repaymentHistory, repayments]);
 
   const memberKeyExtractor = useCallback((item) => String(item.id), []);
   const loanKeyExtractor = useCallback((item) => String(item.id), []);
@@ -718,6 +751,26 @@ export default function MeetingScreen({ navigation }) {
                   <Text style={styles.voiceHint}>{t('meeting.voice_hint_savings')}</Text>
                 </View>
                 <Text style={styles.savingsHint}>{t('meeting.custom_saving_hint')}</Text>
+                <View style={styles.bulkAmountRow}>
+                  <TextInput
+                    style={styles.bulkAmountInput}
+                    value={bulkSavingsAmount}
+                    onChangeText={(value) => setBulkSavingsAmount(value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder={t('meeting.bulk_amount_placeholder', { defaultValue: '100' })}
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    accessibilityLabel={t('meeting.bulk_amount_label', { defaultValue: 'Amount for all present members' })}
+                  />
+                  <TouchableOpacity
+                    style={styles.bulkAmountButton}
+                    onPress={handleApplyBulkSavings}
+                  >
+                    <Text style={styles.bulkAmountButtonText}>
+                      {t('meeting.apply_amount_to_all', { defaultValue: 'Apply to all present' })}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             }
           />
@@ -885,7 +938,7 @@ export default function MeetingScreen({ navigation }) {
                   }}
                 >
                   <View>
-                    <Text style={styles.loanBorrower}>{m.name}</Text>
+                    <Text style={styles.loanBorrower}>{localizeText(m.name, i18n.language)}</Text>
                     <Text style={styles.presentBadge}>
                       {t('home.total_savings')}: ₹{m.totalSavings.toLocaleString('en-IN')}
                     </Text>
@@ -987,6 +1040,32 @@ const styles = StyleSheet.create({
   voiceBtnText: { fontSize: 11, fontWeight: '800', color: colors.primary },
   voiceHint: { flex: 1, fontSize: 10, color: '#64748B', fontWeight: '600' },
   savingsHint: { fontSize: 10, color: '#94A3B8', fontWeight: '600', marginBottom: 10, paddingHorizontal: 4 },
+  bulkAmountRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10, paddingHorizontal: 4 },
+  bulkAmountInput: {
+    width: 90,
+    minHeight: 40,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+    color: '#0F172A',
+    fontSize: 15,
+    fontWeight: '800',
+    textAlign: 'center'
+  },
+  bulkAmountButton: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: 10,
+    backgroundColor: colors.primarySurface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8
+  },
+  bulkAmountButtonText: { color: colors.primary, fontSize: 12, fontWeight: '900' },
   gridColumnWrapper: { gap: 8, justifyContent: 'flex-start' },
   memberCard: {
     width: '31.5%',

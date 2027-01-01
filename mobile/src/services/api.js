@@ -143,10 +143,18 @@ export async function subscribeApiChanges(onChange) {
   const token = await getAccessToken();
   if (!token) return () => {};
   const socket = io(apiBaseUrl, {
-    auth: { token },
+    auth: (callback) => {
+      getAccessToken()
+        .then((currentToken) => callback({ token: currentToken }))
+        .catch((error) => {
+          console.warn('Unable to refresh the realtime auth token.', error.message);
+          callback({ token: null });
+        });
+    },
     reconnection: true,
     transports: ['websocket', 'polling']
   });
   socket.on('sync:changed', onChange);
+  socket.on('connect', onChange);
   return () => socket.disconnect();
 }

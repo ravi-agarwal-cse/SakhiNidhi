@@ -12,10 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Standalone MongoDB-backed Node API with Argon2id credentials, rotating refresh sessions, scoped auth/sync routes, and Socket.IO change notifications.
 - Environment-driven, idempotent demo seeding and a one-group JSON export importer with sensitive-field encryption.
+- Mobile meeting savings can now be entered once and applied to all present members.
+- Mobile text transliteration localizes displayed names and CKYC free text without sending data to an external translation service.
 
 ### Changed
 - Web and mobile clients now sync through the standalone API and retain offline-first local queues.
 - API, web, and Android configuration now use MongoDB/API environment variables; GitHub APK builds require only the public API origin.
+- Loan eligibility and group-fund calculations exclude reversed savings and repayments; loan-purpose labels follow the selected app language.
 
 ### Removed
 - Supabase SDK wrappers, Edge Function, SQL schema/migrations, RLS policies, and client dependency.

@@ -5,9 +5,9 @@
  * client (`src/lib/financeCrypto.js`) so encrypted member records sync cleanly
  * between web, Android, and iOS.
  *
- * Only devices that signed in as President, Treasurer, or Sachiv receive the
- * group financial key from the `join-group` Edge Function. Normal members can
- * pull records from Supabase but cannot decrypt the financial fields.
+ * President, Treasurer, and Sachiv devices receive the group financial key
+ * from the MongoDB API. Member devices can submit their own KYC fields over
+ * HTTPS for server-side encryption, but cannot decrypt financial fields.
  */
 import CryptoJS from 'crypto-js';
 
@@ -127,17 +127,20 @@ export function hashFinanceValue(value, secret, groupId) {
 
 /**
  * Replace plaintext financial fields with ciphertext envelopes and keyed
- * hashes. With no key the sensitive fields are dropped so a normal member can
- * never upload plaintext financial data.
+ * hashes. With no key the sensitive fields are dropped unless the trusted API
+ * will encrypt a member's own KYC fields before storing them.
  */
-export async function protectMemberPayload(payload, secret, groupId) {
+export async function protectMemberPayload(payload, secret, groupId, { allowServerEncryption = false } = {}) {
   const next = { ...payload };
   for (const field of FINANCIAL_MEMBER_FIELDS) {
     const value = next[field];
     delete next[field];
     delete next[`${field}_hash`];
     if (value === undefined || value === null || value === '') continue;
-    if (!secret) continue;
+    if (!secret) {
+      if (allowServerEncryption) next[field] = String(value);
+      continue;
+    }
     next[field] = encryptFinanceValue(String(value), secret, groupId);
     if (FINANCIAL_HASH_FIELDS.includes(field)) {
       next[`${field}_hash`] = hashFinanceValue(value, secret, groupId);

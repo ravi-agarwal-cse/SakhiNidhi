@@ -13,6 +13,7 @@ import {
   Alert,
   useWindowDimensions
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,12 +26,14 @@ import {
   FileText,
   Languages,
   Check,
-  LogOut
+  LogOut,
+  Mic
 } from 'lucide-react-native';
 
 import { colors } from '../theme/colors';
 import Text from '../components/LocalizedText';
 import { LANGUAGE_OPTIONS, changeAppLanguage, normalizeLanguageCode } from '../i18n';
+import { announceVoiceConfirmation, listenForVoiceCommand } from '../services/voice';
 import { stopSpeaking } from '../services/permissions';
 import {
   clearSharedGroupAuthorization,
@@ -49,6 +52,75 @@ import ReportsScreen from '../screens/ReportsScreen';
 const Tab = createBottomTabNavigator();
 const LOCAL_DEMO_BUILD = (typeof __DEV__ !== 'undefined' && __DEV__)
   || process.env.EXPO_PUBLIC_LOCAL_DEMO_MODE === 'true';
+
+function VoiceNavigationButton({ navigation }) {
+  const { t, i18n } = useTranslation();
+  const [isListening, setIsListening] = useState(false);
+
+  const handlePress = useCallback(async () => {
+    if (isListening) return;
+    const language = normalizeLanguageCode(i18n.language);
+    setIsListening(true);
+    try {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      const result = await listenForVoiceCommand({ lang: language, context: 'global' });
+      if (!result.ok) {
+        await announceVoiceConfirmation({
+          sound: 'error',
+          haptic: 'error',
+          text: t('voice.mic_error', { defaultValue: 'Microphone is unavailable.' }),
+          lang: language
+        });
+        return;
+      }
+
+      const { command } = result;
+      if (command?.type !== 'NAVIGATE' || !command.tabName) {
+        await announceVoiceConfirmation({
+          sound: null,
+          haptic: 'warning',
+          text: t('voice.not_understood', {
+            text: result.transcript,
+            defaultValue: `Could not understand "${result.transcript}".`
+          }),
+          lang: language
+        });
+        return;
+      }
+
+      navigation.navigate(command.tabName, command.params);
+      await announceVoiceConfirmation({
+        sound: 'success',
+        haptic: 'success',
+        text: t(`nav.${command.target}`, { defaultValue: command.target }),
+        lang: language
+      });
+    } catch (error) {
+      console.warn('Voice navigation failed.', error.message);
+      await announceVoiceConfirmation({
+        sound: 'error',
+        haptic: 'error',
+        text: t('voice.mic_error', { defaultValue: 'Microphone is unavailable.' }),
+        lang: language
+      });
+    } finally {
+      setIsListening(false);
+    }
+  }, [i18n.language, isListening, navigation, t]);
+
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={t('voice.assistant_title', { defaultValue: 'Voice navigation' })}
+      accessibilityState={{ busy: isListening }}
+      onPress={handlePress}
+      disabled={isListening}
+      style={[styles.voiceBtn, isListening && styles.voiceBtnListening]}
+    >
+      <Mic size={17} color={isListening ? '#FFFFFF' : colors.primary} strokeWidth={2.5} />
+    </TouchableOpacity>
+  );
+}
 
 function LanguageMenu() {
   const { t, i18n } = useTranslation();
@@ -256,7 +328,7 @@ export default function RootNavigator() {
     <NavigationContainer>
       <Tab.Navigator
         detachInactiveScreens={true}
-        screenOptions={{
+        screenOptions={({ navigation }) => ({
           lazy: true,
           animation: 'none',
           headerStyle: { backgroundColor: colors.surface, elevation: 1, shadowOpacity: 0.05 },
@@ -265,6 +337,7 @@ export default function RootNavigator() {
           headerRight: () => (
             <View style={styles.headerActions}>
               {access === 'demo' ? <Text style={styles.demoBadge}>LOCAL DEMO · OFFLINE</Text> : null}
+              <VoiceNavigationButton navigation={navigation} />
               <LanguageMenu />
               {!LOCAL_DEMO_BUILD && access === 'authorized' ? (
                 <TouchableOpacity
@@ -294,7 +367,7 @@ export default function RootNavigator() {
           tabBarInactiveTintColor: colors.textMuted,
           tabBarLabelStyle: { fontWeight: '800', fontSize: 10 },
           tabBarHideOnKeyboard: true
-        }}
+        })}
       >
         <Tab.Screen
           name="HomeTab"
@@ -356,6 +429,17 @@ const styles = StyleSheet.create({
   accessLoading: { flex: 1, backgroundColor: '#FFF9F0', alignItems: 'center', justifyContent: 'center', gap: 12 },
   accessLoadingText: { color: colors.primary, fontSize: 16, fontWeight: '900' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  voiceBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.primarySurface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  voiceBtnListening: { backgroundColor: colors.accent || '#E8892B', borderColor: 'transparent' },
   demoBadge: { color: '#92400E', backgroundColor: '#FEF3C7', fontSize: 8, fontWeight: '900', paddingHorizontal: 5, paddingVertical: 4, borderRadius: 8 },
   headerLangBtn: {
     flexDirection: 'row',

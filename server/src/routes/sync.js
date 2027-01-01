@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { HttpError, requireString } from '../security.js';
+import { encryptMemberFinancialPayload } from '../memberPayload.js';
 
 const COLLECTIONS = {
   groups: 'groups',
@@ -95,7 +96,7 @@ function validateFinancialPayload(payload) {
   }
 }
 
-export function createSyncRouter({ db, authenticate, io }) {
+export function createSyncRouter({ db, authenticate, io, encryptionKey }) {
   const router = Router();
 
   router.post('/push', authenticate, asyncRoute(async (req, res) => {
@@ -160,6 +161,7 @@ export function createSyncRouter({ db, authenticate, io }) {
           if (record.payload.ckyc_status === 'verified') record.payload.ckyc_status = 'pending';
           delete record.payload.verified_by;
           delete record.payload.verified_at;
+          record.payload = encryptMemberFinancialPayload(record.payload, req.group, encryptionKey);
         }
       } else if (!PRIVILEGED_ROLES.has(req.user.role)) {
         throw new HttpError(403, 'Role is not authorized to sync records.');
@@ -192,8 +194,12 @@ export function createSyncRouter({ db, authenticate, io }) {
     const cursorText = typeof req.query.cursor === 'string' ? req.query.cursor : '';
     const cursor = cursorText ? new Date(cursorText) : null;
     if (cursor && Number.isNaN(cursor.getTime())) throw new HttpError(400, 'Invalid sync cursor.');
+    const syncStartedAt = new Date();
     const query = { groupId: req.group._id };
-    if (cursor) query.updated_at = { $gte: cursor };
+    query.updated_at = {
+      ...(cursor ? { $gte: cursor } : {}),
+      $lte: syncStartedAt
+    };
     const tableNames = Object.keys(COLLECTIONS).filter((tableName) => tableName !== 'groups');
     const resultSets = await Promise.all([
       db.collection('groups').findOne({ _id: req.group._id }),
@@ -208,7 +214,11 @@ export function createSyncRouter({ db, authenticate, io }) {
     ]);
     const records = [];
     const groupRecord = resultSets[0];
-    if (groupRecord?.sync_id && (!cursor || groupRecord.updated_at >= cursor)) {
+    if (
+      groupRecord?.sync_id &&
+      groupRecord.updated_at <= syncStartedAt &&
+      (!cursor || groupRecord.updated_at >= cursor)
+    ) {
       records.push({
         table_name: 'groups',
         sync_id: groupRecord.sync_id,
@@ -231,7 +241,7 @@ export function createSyncRouter({ db, authenticate, io }) {
       }
     }
     records.sort((left, right) => left.updated_at.localeCompare(right.updated_at));
-    res.json({ records, serverTime: new Date().toISOString() });
+    res.json({ records, serverTime: syncStartedAt.toISOString() });
   }));
 
   router.get('/roster', authenticate, asyncRoute(async (req, res) => {

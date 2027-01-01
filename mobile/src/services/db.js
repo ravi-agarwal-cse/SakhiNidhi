@@ -593,6 +593,7 @@ export async function getLoansWithRemaining(groupId = 1) {
   const memberMap = new Map(members.map((m) => [m.id, m]));
   const repaymentMap = new Map();
   for (const r of repayments) {
+    if (Number(r.reversed) === 1 || r.reversed === true) continue;
     const list = repaymentMap.get(r.loan_id) || [];
     list.push(r);
     repaymentMap.set(r.loan_id, list);
@@ -637,9 +638,14 @@ export async function getGroupSummary(groupId = 1) {
   const memberIdSet = new Set(members.map((m) => m.id));
   const loanIdSet = new Set(loans.map((l) => l.id));
 
-  const groupSavings = allSavings.filter((s) => memberIdSet.has(s.member_id));
+  const groupSavings = allSavings.filter(
+    (s) => memberIdSet.has(s.member_id) && Number(s.reversed) !== 1 && s.reversed !== true
+  );
   const groupRepayments = allRepayments.filter(
-    (r) => loanIdSet.has(r.loan_id) || memberIdSet.has(r.member_id)
+    (r) =>
+      Number(r.reversed) !== 1 &&
+      r.reversed !== true &&
+      (loanIdSet.has(r.loan_id) || memberIdSet.has(r.member_id))
   );
 
   const savingsTotal = groupSavings.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
@@ -716,7 +722,7 @@ export async function disburseLoan(loanData) {
     }
 
     const memberSavingsRows = await db.getAllAsync(
-      'SELECT amount FROM savings WHERE member_id = ?;',
+      'SELECT amount FROM savings WHERE member_id = ? AND COALESCE(reversed, 0) = 0;',
       [memberId]
     );
     const memberSavings = memberSavingsRows.reduce((sum, saving) => sum + (Number(saving.amount) || 0), 0);

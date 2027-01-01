@@ -394,7 +394,7 @@ function connectRealtimeSubscription() {
   const groupId = getSelectedGroupId();
   if (localDemoMode || !autoSyncRunning || !isApiConfigured || !groupId || realtimeChannel) return;
   realtimeChannel = subscribeApiChanges(() => syncNow());
-  setAutoSyncInterval(30000);
+  setAutoSyncInterval(10000);
 }
 
 function handleOnline() {
@@ -616,7 +616,8 @@ async function makeSyncRecord(table, row, idMaps, groupId) {
     payload = await protectMemberPayload(
       payload,
       access.canViewFinancials ? access.financialKey : null,
-      groupId
+      groupId,
+      { allowServerEncryption: access.role === 'member' }
     );
   }
   const refs = {};
@@ -776,9 +777,11 @@ async function performSync() {
     const pending = [];
     for (const table of SYNC_TABLES) {
       for (const row of rows[table]) {
-        // Normal members cannot write member records (they carry encrypted
-        // CKYC/Aadhaar/bank data). Their other tables still sync normally.
-        if (table === 'members' && access.role === 'member') continue;
+        if (
+          table === 'members' &&
+          access.role === 'member' &&
+          row.syncId !== getStorage()?.getItem('sakhinidhi_self_member_sync_id')
+        ) continue;
         // Wait for a cloud-backed member row before pushing child records that
         // reference it, otherwise the remote pull leaves dangling references
         // that break sync on every other device.
@@ -846,7 +849,7 @@ export function startAutoSync() {
   connectRealtimeSubscription();
   autoSyncUnsubscribe = subscribeDbChanges(() => {
     if (localSyncTimer) clearTimeout(localSyncTimer);
-    localSyncTimer = setTimeout(() => syncNow(), 500);
+    localSyncTimer = setTimeout(() => syncNow(), 100);
   });
   if (typeof window !== 'undefined') window.addEventListener('online', handleOnline);
   if (typeof window !== 'undefined') window.addEventListener('offline', handleOffline);

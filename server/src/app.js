@@ -45,7 +45,7 @@ export function createApp({ db, jwtSecret, encryptionKey, corsOrigins, io, authT
     app.use('/api/auth/register', registrationLimiter);
   }
   app.use('/api/auth', createAuthRouter({ db, jwtSecret, encryptionKey, authenticate, authTestingMode }));
-  app.use('/api/sync', createSyncRouter({ db, authenticate, io }));
+  app.use('/api/sync', createSyncRouter({ db, authenticate, io, encryptionKey }));
 
   io.use(async (socket, next) => {
     try {

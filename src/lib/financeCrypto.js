@@ -2,13 +2,14 @@
  * Web encryption helpers for SHG financial data.
  *
  * Sensitive member fields (CKYC/Aadhaar/PAN/bank account numbers and document
- * blobs) are encrypted with AES-256-CBC before they leave the device. A
- * deterministic keyed SHA-256 digest is stored alongside so the main database
+ * blobs) are encrypted with AES-256-CBC before they leave privileged devices.
+ * Member-submitted KYC fields are encrypted by the API over HTTPS before
+ * storage. A deterministic keyed SHA-256 digest is stored alongside so MongoDB
  * keeps only hashed/ciphertext values and never plaintext financial data.
  *
- * The financial key is issued by the `join-group` Edge Function only to the
- * President, Treasurer, and Sachiv roles, so normal members can never decrypt
- * the records they pull from the cloud.
+ * The financial key is issued by the MongoDB API only to the President,
+ * Treasurer, and Sachiv roles, so normal members cannot decrypt financial
+ * records they pull from the server.
  *
  * The mobile client (`mobile/src/services/financeCrypto.js`) uses the exact
  * same PBKDF2/AES-CBC parameters via crypto-js, so ciphertexts are portable
@@ -156,17 +157,20 @@ export async function hashFinanceValue(value, secret, groupId) {
 
 /**
  * Replace every plaintext financial field with a portable ciphertext envelope
- * plus a keyed hash. When no financial key is available the fields are removed
- * entirely, which guarantees a normal member can never upload plaintext.
+ * plus a keyed hash. Without a key, fields are omitted unless the API will
+ * encrypt the member's own KYC fields before storing them.
  */
-export async function protectMemberPayload(payload, secret, groupId) {
+export async function protectMemberPayload(payload, secret, groupId, { allowServerEncryption = false } = {}) {
   const next = { ...payload };
   for (const field of FINANCIAL_MEMBER_FIELDS) {
     const value = next[field];
     delete next[field];
     delete next[`${field}_hash`];
     if (value === undefined || value === null || value === '') continue;
-    if (!secret) continue;
+    if (!secret) {
+      if (allowServerEncryption) next[field] = String(value);
+      continue;
+    }
     next[field] = await encryptFinanceValue(String(value), secret, groupId);
     if (FINANCIAL_HASH_FIELDS.includes(field)) {
       next[`${field}_hash`] = await hashFinanceValue(value, secret, groupId);

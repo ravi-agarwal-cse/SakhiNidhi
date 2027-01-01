@@ -23,6 +23,7 @@ import Text from '../components/LocalizedText';
 import CreditScoreCard from '../components/CreditScoreCard';
 import PanchasutraCard from '../components/PanchasutraCard';
 import QrReceiptModal from '../components/QrReceiptModal';
+import { localizeText } from '../services/textLocalization';
 
 const GROUP_ID = 1;
 
@@ -78,7 +79,7 @@ function buildReportHtml({ html }) {
 }
 
 export default function ReportsScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [data, setData] = useState({ members: [], loans: [], meetings: [], groupName: 'सखीनिधि SHG' });
@@ -373,7 +374,7 @@ export default function ReportsScreen() {
                 })}
               >
                 <QrCode size={14} color="#165A3E" />
-                <Text style={styles.qrMemberChipText}>{m.name}</Text>
+                <Text style={styles.qrMemberChipText}>{localizeText(m.name, i18n.language)}</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>

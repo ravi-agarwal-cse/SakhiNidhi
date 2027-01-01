@@ -392,7 +392,8 @@ async function makeSyncRecord(table, row, idMaps, groupId) {
     payload = await protectMemberPayload(
       payload,
       access.canViewFinancials ? access.financialKey : null,
-      groupId
+      groupId,
+      { allowServerEncryption: access.role === 'member' }
     );
   }
   const refs = {};
@@ -880,7 +881,7 @@ async function connectMobileRealtimeSubscription() {
   const groupId = Number(await getAppSetting('sync_group_id'));
   if (!mobileSyncActive || !isApiConfigured || !Number.isSafeInteger(groupId) || groupId < 1 || mobileRealtimeChannel) return;
   mobileRealtimeChannel = await subscribeApiChanges(() => triggerMobileSync());
-  setMobileSyncInterval(30000);
+  setMobileSyncInterval(10000);
 }
 
 function scheduleLocalMobilePush() {
@@ -889,7 +890,7 @@ function scheduleLocalMobilePush() {
   mobilePushDebounceTimer = setTimeout(() => {
     mobilePushDebounceTimer = null;
     triggerMobileSync();
-  }, 250);
+  }, 100);
 }
 
 export function startMobileRealtimeSync(onUnauthorized) {
@@ -898,7 +899,7 @@ export function startMobileRealtimeSync(onUnauthorized) {
   mobileSyncActive = true;
   mobileUnauthorizedCallback = onUnauthorized;
   mobileMutationUnsub = subscribeLocalDbMutations(() => scheduleLocalMobilePush());
-  setMobileSyncInterval(30000);
+  setMobileSyncInterval(10000);
   triggerMobileSync();
   connectMobileRealtimeSubscription().catch((error) => {
     console.warn('Unable to subscribe to SHG Realtime.', error.message);
