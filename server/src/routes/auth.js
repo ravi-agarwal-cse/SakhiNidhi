@@ -39,7 +39,7 @@ function publicUser(user) {
   return {
     id: String(user._id),
     role: user.role,
-    loginId: user.loginId || null,
+    loginId: user.loginId ? user.loginId.toUpperCase() : null,
     memberSyncId: user.memberSyncId || null
   };
 }
@@ -67,14 +67,14 @@ function validateRole(role) {
 }
 
 function validateLoginId(value) {
-  return requireString(value, 'login ID', { min: 3, max: 80 });
+  return requireString(value, 'login ID', { min: 3, max: 80 }).toUpperCase();
 }
 
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 }
 
-export function createAuthRouter({ db, jwtSecret, encryptionKey, authenticate }) {
+export function createAuthRouter({ db, jwtSecret, encryptionKey, authenticate, authTestingMode = false }) {
   const router = Router();
 
   router.post('/register/group', asyncRoute(async (req, res) => {
@@ -161,7 +161,9 @@ export function createAuthRouter({ db, jwtSecret, encryptionKey, authenticate })
         memberNameNormalized: memberName.toLocaleLowerCase(),
         active: true
       });
-      if (user?.lockedUntil && user.lockedUntil > new Date()) throw new HttpError(429, 'Account temporarily locked. Try again later.');
+      if (!authTestingMode && user?.lockedUntil && user.lockedUntil > new Date()) {
+        throw new HttpError(429, 'Account temporarily locked. Try again later.');
+      }
       credentialValid = user && await verifySecret(user.pinHash, memberPin);
     } else {
       const loginId = validateLoginId(req.body.roleId);
@@ -172,11 +174,13 @@ export function createAuthRouter({ db, jwtSecret, encryptionKey, authenticate })
         loginIdNormalized: loginId.toLowerCase(),
         active: true
       });
-      if (user?.lockedUntil && user.lockedUntil > new Date()) throw new HttpError(429, 'Account temporarily locked. Try again later.');
+      if (!authTestingMode && user?.lockedUntil && user.lockedUntil > new Date()) {
+        throw new HttpError(429, 'Account temporarily locked. Try again later.');
+      }
       credentialValid = user && await verifySecret(user.passwordHash, password);
     }
     if (!credentialValid) {
-      if (user) {
+      if (user && !authTestingMode) {
         await db.collection('users').updateOne(
           { _id: user._id },
           [{

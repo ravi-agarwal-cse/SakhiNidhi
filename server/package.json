@@ -7,6 +7,8 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "db:seed": "node src/seed.js",
+    "db:seed:reset": "node src/seed.js --reset-existing",
+    "db:uppercase-logins": "node src/migrate-login-ids.js",
     "db:import": "node src/import-supabase-export.js",
     "test": "node --test"
   },

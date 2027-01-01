@@ -25,7 +25,8 @@ test('API rotates sessions and keeps synced records scoped and idempotent', {
     loginId: 'president-test',
     loginIdNormalized: 'president-test',
     passwordHash: await hashSecret('integration-password-123'),
-    active: true
+    active: true,
+    lockedUntil: new Date(Date.now() + 15 * 60 * 1000)
   };
   await db.collection('groups').insertMany([
     {
@@ -61,7 +62,14 @@ test('API rotates sessions and keeps synced records scoped and idempotent', {
 
   const httpServer = createServer();
   const io = new SocketServer(httpServer);
-  httpServer.on('request', createApp({ db, jwtSecret, encryptionKey, corsOrigins: [], io }));
+  httpServer.on('request', createApp({
+    db,
+    jwtSecret,
+    encryptionKey,
+    corsOrigins: [],
+    io,
+    authTestingMode: true
+  }));
   await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${httpServer.address().port}`;
 
@@ -87,6 +95,14 @@ test('API rotates sessions and keeps synced records scoped and idempotent', {
     };
   }
 
+  for (let attempt = 0; attempt < 11; attempt += 1) {
+    const failedLogin = await request('/api/auth/login', {
+      method: 'POST',
+      body: { shgCode: '000000', pin: '123456', role: 'president', roleId: 'missing', rolePassword: 'wrong-password' }
+    });
+    assert.equal(failedLogin.status, 401);
+  }
+
   const login = await request('/api/auth/login', {
     method: 'POST',
     body: {
@@ -103,6 +119,19 @@ test('API rotates sessions and keeps synced records scoped and idempotent', {
   assert.equal(login.body.passwordHash, undefined);
   const storedSession = await db.collection('sessions').findOne();
   assert.notEqual(storedSession.tokenHash, login.body.refreshToken);
+  const concurrentLogin = await request('/api/auth/login', {
+    method: 'POST',
+    body: {
+      shgCode: '123456',
+      pin: '123456',
+      role: 'president',
+      roleId: president.loginId,
+      rolePassword: 'integration-password-123'
+    }
+  });
+  assert.equal(concurrentLogin.status, 200);
+  assert.equal((await request('/api/auth/session', { token: login.body.accessToken })).status, 200);
+  assert.equal((await request('/api/auth/session', { token: concurrentLogin.body.accessToken })).status, 200);
 
   const firstRefresh = await request('/api/auth/refresh', {
     method: 'POST',

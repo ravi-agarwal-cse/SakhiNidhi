@@ -22,7 +22,16 @@ const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http://l
 const io = new SocketServer(httpServer, {
   cors: { origin: corsOrigins, methods: ['GET', 'POST'] }
 });
-const app = createApp({ db, jwtSecret: JWT_SECRET, encryptionKey: DATA_ENCRYPTION_KEY, corsOrigins, io });
+const authTestingMode = process.env.AUTH_TESTING_MODE === 'true'
+  && ['development', 'test'].includes(process.env.NODE_ENV);
+const app = createApp({
+  db,
+  jwtSecret: JWT_SECRET,
+  encryptionKey: DATA_ENCRYPTION_KEY,
+  corsOrigins,
+  io,
+  authTestingMode
+});
 httpServer.on('request', app);
 const port = Number(process.env.PORT) || 3000;
 httpServer.listen(port, () => console.log(`SakhiNidhi API listening on port ${port}.`));

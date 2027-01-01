@@ -8,6 +8,7 @@
     "build": "vite build --mode demo",
     "build:authenticated": "vite build",
     "db:seed": "npm --prefix server run db:seed",
+    "db:seed:reset": "npm --prefix server run db:seed:reset",
     "api:start": "npm --prefix server start",
     "api:dev": "npm --prefix server run dev",
     "api:test": "npm --prefix server test",

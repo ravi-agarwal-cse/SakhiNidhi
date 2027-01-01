@@ -111,7 +111,11 @@ async function main() {
   const groupId = process.env.MIGRATION_GROUP_ID;
   if (!groupId) throw new Error('MIGRATION_GROUP_ID must match the exported Supabase group ID.');
   const groupPin = requirePin(process.env.MIGRATION_GROUP_PIN, 'MIGRATION_GROUP_PIN');
-  const loginId = requireString(process.env.MIGRATION_PRESIDENT_LOGIN_ID || '', 'MIGRATION_PRESIDENT_LOGIN_ID', { min: 3, max: 80 });
+  const loginId = requireString(
+    process.env.MIGRATION_PRESIDENT_LOGIN_ID || '',
+    'MIGRATION_PRESIDENT_LOGIN_ID',
+    { min: 3, max: 80 }
+  ).toUpperCase();
   const password = requirePassword(process.env.MIGRATION_PRESIDENT_PASSWORD || '', 'MIGRATION_PRESIDENT_PASSWORD');
   const encryptionKey = process.env.DATA_ENCRYPTION_KEY;
   if (!/^[a-fA-F0-9]{64}$/.test(encryptionKey || '')) {

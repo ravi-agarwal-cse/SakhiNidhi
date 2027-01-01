@@ -8,7 +8,7 @@ import { createAuthRouter } from './routes/auth.js';
 import { createSyncRouter } from './routes/sync.js';
 import { HttpError, verifyAccessToken } from './security.js';
 
-export function createApp({ db, jwtSecret, encryptionKey, corsOrigins, io }) {
+export function createApp({ db, jwtSecret, encryptionKey, corsOrigins, io, authTestingMode = false }) {
   const app = express();
   const authenticate = createAuthMiddleware({ db, jwtSecret });
   const originSet = new Set(corsOrigins);
@@ -25,16 +25,26 @@ export function createApp({ db, jwtSecret, encryptionKey, corsOrigins, io }) {
   }));
   app.use(express.json({ limit: '8mb' }));
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
-  const loginLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 10,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    message: { error: 'Too many sign-in attempts. Try again later.' }
-  });
-  app.use('/api/auth/login', loginLimiter);
-  app.use('/api/auth/register', loginLimiter);
-  app.use('/api/auth', createAuthRouter({ db, jwtSecret, encryptionKey, authenticate }));
+  if (!authTestingMode) {
+    const loginLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      limit: 300,
+      skipSuccessfulRequests: true,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: { error: 'Too many unsuccessful sign-in attempts. Try again later.' }
+    });
+    const registrationLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      limit: 10,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: { error: 'Too many registration attempts. Try again later.' }
+    });
+    app.use('/api/auth/login', loginLimiter);
+    app.use('/api/auth/register', registrationLimiter);
+  }
+  app.use('/api/auth', createAuthRouter({ db, jwtSecret, encryptionKey, authenticate, authTestingMode }));
   app.use('/api/sync', createSyncRouter({ db, authenticate, io }));
 
   io.use(async (socket, next) => {

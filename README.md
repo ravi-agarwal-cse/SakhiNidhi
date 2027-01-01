@@ -72,7 +72,13 @@ Open `http://localhost:5173`. For mobile development, create `mobile/.env` from 
 
 ### Role login
 
-Group officers authenticate with their own role ID and password; members use their registered name and PIN. First-time group registration creates the SHG and its President account. Passwords and PINs are hashed with Argon2id on the API; clients store only session tokens in their platform's local storage. A privileged account receives the group's financial key after sign-in; member accounts do not.
+Group officers authenticate with their own role ID and password; officer login IDs are stored and displayed in uppercase, while sign-in remains case-insensitive. Members use their registered name and PIN. First-time group registration creates the SHG and its President account. Passwords and PINs are hashed with Argon2id on the API; clients store only session tokens in their platform's local storage. A privileged account receives the group's financial key after sign-in; member accounts do not.
+
+For local testing only, the environment templates enable `AUTH_TESTING_MODE=true` in development. This disables sign-in throttling and account lockouts and lets `npm run db:seed` use group code/PIN `123456`, member PIN `123456`, officer IDs `president`, `treasurer`, and `sachiv`, and password `12345678901234567890` when seed variables are blank. Set `AUTH_TESTING_MODE=false` and supply unique seed credentials before any non-test deployment. Production allows 300 unsuccessful login attempts per IP per 15 minutes; successful logins do not consume that quota. Registration remains limited to 10 attempts per IP per 15 minutes, and individual accounts are locked after repeated failures. Multiple simultaneous sessions are supported.
+
+To uppercase existing officer login IDs for one group without changing credentials or sessions, set `MIGRATE_GROUP_CODE` and run `npm run db:uppercase-logins` from `server/`. The migration requires `MONGODB_DATABASE`; it only changes the displayed `loginId` values and preserves the case-insensitive lookup keys.
+
+To deliberately refresh the existing demo seed for one group, run `npm run db:seed:reset` only after setting `SEED_RESET_CONFIRM_CODE` to the exact `SEED_GROUP_CODE`. This overwrites matching `seed:*` sample rows, resets the seeded accounts from `SEED_*` values, clears group lockouts, and revokes group sessions. It requires `MONGODB_DATABASE`; do not use it for groups whose seeded rows contain real user changes.
 
 ---
 

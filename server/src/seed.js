@@ -10,14 +10,25 @@ import {
 } from './security.js';
 
 function readSeedCredentials() {
-  const groupCode = requireString(process.env.SEED_GROUP_CODE || '', 'SEED_GROUP_CODE', { min: 6, max: 6 });
+  const useTestDefaults = process.env.AUTH_TESTING_MODE === 'true'
+    && ['development', 'test'].includes(process.env.NODE_ENV);
+  const defaultValue = (value) => useTestDefaults ? value : '';
+  const testPassword = '12345678901234567890';
+  const groupCode = requireString(process.env.SEED_GROUP_CODE || defaultValue('123456'), 'SEED_GROUP_CODE', { min: 6, max: 6 });
   if (!/^\d{6}$/.test(groupCode)) throw new Error('SEED_GROUP_CODE must contain exactly 6 digits.');
-  const groupPin = requirePin(process.env.SEED_GROUP_PIN, 'SEED_GROUP_PIN');
-  const memberPin = requirePin(process.env.SEED_MEMBER_PIN, 'SEED_MEMBER_PIN');
+  const groupPin = requirePin(process.env.SEED_GROUP_PIN || defaultValue('123456'), 'SEED_GROUP_PIN');
+  const memberPin = requirePin(process.env.SEED_MEMBER_PIN || defaultValue('123456'), 'SEED_MEMBER_PIN');
   const users = ['PRESIDENT', 'TREASURER', 'SACHIV'].map((role) => ({
     role: role.toLowerCase(),
-    loginId: requireString(process.env[`SEED_${role}_LOGIN_ID`] || '', `SEED_${role}_LOGIN_ID`, { min: 3, max: 80 }),
-    password: requirePassword(process.env[`SEED_${role}_PASSWORD`] || '', `SEED_${role}_PASSWORD`)
+    loginId: requireString(
+      process.env[`SEED_${role}_LOGIN_ID`] || defaultValue(role.toLowerCase()),
+      `SEED_${role}_LOGIN_ID`,
+      { min: 3, max: 80 }
+    ).toUpperCase(),
+    password: requirePassword(
+      process.env[`SEED_${role}_PASSWORD`] || defaultValue(testPassword),
+      `SEED_${role}_PASSWORD`
+    )
   }));
   return { groupCode, groupPin, memberPin, users };
 }
@@ -39,16 +50,23 @@ function syncDoc(groupId, tableName, syncId, payload, refs, updatedAt) {
   };
 }
 
-async function upsertSyncDoc(db, collectionName, document) {
+async function upsertSyncDoc(db, collectionName, document, resetExisting) {
   await db.collection(collectionName).updateOne(
     { groupId: document.groupId, sync_id: document.sync_id },
-    { $setOnInsert: document },
+    resetExisting ? { $set: document } : { $setOnInsert: document },
     { upsert: true }
   );
 }
 
 async function main() {
   const credentials = readSeedCredentials();
+  const resetExisting = process.argv.includes('--reset-existing');
+  if (resetExisting && process.env.SEED_RESET_CONFIRM_CODE !== credentials.groupCode) {
+    throw new Error('Set SEED_RESET_CONFIRM_CODE to the target group code to confirm the reset.');
+  }
+  if (resetExisting && !process.env.MONGODB_DATABASE) {
+    throw new Error('MONGODB_DATABASE is required for a scoped seed reset.');
+  }
   const encryptionKey = process.env.DATA_ENCRYPTION_KEY;
   if (!/^[a-fA-F0-9]{64}$/.test(encryptionKey || '')) {
     throw new Error('DATA_ENCRYPTION_KEY must be 32 bytes encoded as 64 hexadecimal characters.');
@@ -57,7 +75,10 @@ async function main() {
   try {
     const groups = db.collection('groups');
     let group = await groups.findOne({ shgCode: credentials.groupCode });
-    if (!group) {
+    if (resetExisting && !group) {
+      throw new Error(`Group ${credentials.groupCode} was not found; no seed data was changed.`);
+    }
+    if (!group || resetExisting) {
       const now = new Date();
       const payload = {
         name: 'Sakhi Mandal, Jamshedpur block',
@@ -69,8 +90,7 @@ async function main() {
         max_loan_multiple: 3,
         created_at: new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString()
       };
-      const result = await groups.insertOne({
-        shgCode: credentials.groupCode,
+      const seedGroup = {
         name: payload.name,
         village: payload.village,
         meetingDay: payload.meeting_day,
@@ -79,16 +99,25 @@ async function main() {
         lateFine: payload.late_fine,
         maxLoanMultiple: payload.max_loan_multiple,
         pinHash: await hashSecret(credentials.groupPin),
-        financialKeyEncrypted: encryptSecret(randomBytes(32).toString('base64'), encryptionKey),
-        sync_id: `group:${credentials.groupCode}`,
         payload,
         refs: {},
         updated_at: now,
-        createdAt: now,
         active: true,
         failedAttempts: 0
-      });
-      group = await groups.findOne({ _id: result.insertedId });
+      };
+      if (group) {
+        await groups.updateOne({ _id: group._id }, { $set: seedGroup });
+        group = await groups.findOne({ _id: group._id });
+      } else {
+        const result = await groups.insertOne({
+          ...seedGroup,
+          shgCode: credentials.groupCode,
+          financialKeyEncrypted: encryptSecret(randomBytes(32).toString('base64'), encryptionKey),
+          sync_id: `group:${credentials.groupCode}`,
+          createdAt: now
+        });
+        group = await groups.findOne({ _id: result.insertedId });
+      }
     }
 
     const memberNames = [
@@ -115,7 +144,7 @@ async function main() {
         { name, role, avatar_color, active: true, joined_date: createdAt },
         { groupId: `group:${credentials.groupCode}` },
         now
-      ));
+      ), resetExisting);
     }
 
     const meetingIds = [];
@@ -131,7 +160,7 @@ async function main() {
         { meeting_number: week, meeting_date: date, is_locked: true, locked_at: `${date}T12:00:00.000Z` },
         { groupId: `group:${credentials.groupCode}` },
         now
-      ));
+      ), resetExisting);
       for (let memberIndex = 0; memberIndex < memberNames.length; memberIndex += 1) {
         const isAbsent = memberIndex === ((week - 1) % memberNames.length);
         const status = isAbsent ? 'absent' : 'present';
@@ -143,7 +172,7 @@ async function main() {
           { status, date },
           { meetingId, memberId: memberIds[memberIndex] },
           now
-        ));
+        ), resetExisting);
         if (!isAbsent) {
           await upsertSyncDoc(db, 'savings', syncDoc(
             group._id,
@@ -152,7 +181,7 @@ async function main() {
             { amount: 100, date, reversed: false },
             { groupId: `group:${credentials.groupCode}`, meetingId, memberId: memberIds[memberIndex] },
             now
-          ));
+          ), resetExisting);
         }
       }
     }
@@ -184,7 +213,7 @@ async function main() {
         },
         { groupId: `group:${credentials.groupCode}`, memberId: memberIds[loan.member] },
         now
-      ));
+      ), resetExisting);
       for (let index = 1; index <= loan.repayments; index += 1) {
         repaymentNumber += 1;
         await upsertSyncDoc(db, 'repayments', syncDoc(
@@ -201,7 +230,7 @@ async function main() {
           },
           { groupId: `group:${credentials.groupCode}`, loanId: loan.id, memberId: memberIds[loan.member], meetingId: null },
           now
-        ));
+        ), resetExisting);
       }
     }
     await upsertSyncDoc(db, 'fines', syncDoc(
@@ -211,7 +240,7 @@ async function main() {
       { amount: 20, reason: 'Late loan repayment fine (2 weeks)', date: dateDaysAgo(0, now) },
       { groupId: `group:${credentials.groupCode}`, meetingId: meetingIds[11], memberId: memberIds[6] },
       now
-    ));
+    ), resetExisting);
     await upsertSyncDoc(db, 'auditLogs', syncDoc(
       group._id,
       'audit_log',
@@ -226,24 +255,40 @@ async function main() {
       },
       { groupId: `group:${credentials.groupCode}` },
       now
-    ));
+    ), resetExisting);
 
     for (const account of credentials.users) {
       const loginIdNormalized = account.loginId.toLowerCase();
-      await db.collection('users').updateOne(
-        { groupId: group._id, role: account.role, loginIdNormalized },
-        {
+      const passwordHash = await hashSecret(account.password);
+      const accountFields = {
+        loginId: account.loginId,
+        loginIdNormalized,
+        passwordHash,
+        active: true,
+        failedAttempts: 0,
+        lockedUntil: null,
+        updatedAt: now
+      };
+      const accountUpdate = resetExisting
+        ? {
+          $set: accountFields,
+          $setOnInsert: { groupId: group._id, role: account.role, createdAt: now }
+        }
+        : {
           $setOnInsert: {
             groupId: group._id,
             role: account.role,
             loginId: account.loginId,
             loginIdNormalized,
-            passwordHash: await hashSecret(account.password),
+            passwordHash,
             active: true,
             failedAttempts: 0,
             createdAt: now
           }
-        },
+        };
+      await db.collection('users').updateOne(
+        { groupId: group._id, role: account.role, loginIdNormalized },
+        accountUpdate,
         { upsert: true }
       );
     }
@@ -251,20 +296,66 @@ async function main() {
     await db.collection('users').updateOne(
       { groupId: group._id, role: 'member', memberSyncId: memberIds[0] },
       {
-        $setOnInsert: {
-          groupId: group._id,
-          role: 'member',
-          memberSyncId: memberIds[0],
-          memberName: sitaName,
-          memberNameNormalized: sitaName.toLocaleLowerCase(),
-          pinHash: await hashSecret(credentials.memberPin),
-          active: true,
-          failedAttempts: 0,
-          createdAt: now
-        }
+        ...(resetExisting ? {
+          $set: {
+            memberName: sitaName,
+            memberNameNormalized: sitaName.toLocaleLowerCase(),
+            pinHash: await hashSecret(credentials.memberPin),
+            active: true,
+            failedAttempts: 0,
+            lockedUntil: null,
+            updatedAt: now
+          },
+          $setOnInsert: { groupId: group._id, role: 'member', memberSyncId: memberIds[0], createdAt: now }
+        } : {
+          $setOnInsert: {
+            groupId: group._id,
+            role: 'member',
+            memberSyncId: memberIds[0],
+            memberName: sitaName,
+            memberNameNormalized: sitaName.toLocaleLowerCase(),
+            pinHash: await hashSecret(credentials.memberPin),
+            active: true,
+            failedAttempts: 0,
+            createdAt: now
+          }
+        })
       },
       { upsert: true }
     );
+    if (resetExisting) {
+      await db.collection('users').updateMany(
+        { groupId: group._id },
+        { $inc: { sessionVersion: 1 }, $set: { failedAttempts: 0, lockedUntil: null } }
+      );
+      const revokedSessions = await db.collection('sessions').deleteMany({ groupId: group._id });
+      console.log(`Reset existing seed records and revoked sessions for group ${credentials.groupCode}.`);
+      const seedCollections = ['members', 'meetings', 'attendance', 'savings', 'loans', 'repayments', 'fines', 'auditLogs'];
+      const seedCounts = {};
+      for (const collectionName of seedCollections) {
+        seedCounts[collectionName] = await db.collection(collectionName).countDocuments({
+          groupId: group._id,
+          sync_id: /^seed:/
+        });
+      }
+      const seededOfficerCount = await db.collection('users').countDocuments({
+        groupId: group._id,
+        role: { $in: credentials.users.map((account) => account.role) },
+        loginIdNormalized: { $in: credentials.users.map((account) => account.loginId.toLowerCase()) }
+      });
+      const seededMemberCount = await db.collection('users').countDocuments({
+        groupId: group._id,
+        role: 'member',
+        memberSyncId: memberIds[0]
+      });
+      console.log(`Verified seed counts: ${JSON.stringify({
+        groups: await groups.countDocuments({ _id: group._id }),
+        ...seedCounts,
+        users: seededOfficerCount + seededMemberCount,
+        activeSessionsRemaining: await db.collection('sessions').countDocuments({ groupId: group._id }),
+        sessionsRevoked: revokedSessions.deletedCount
+      })}`);
+    }
     console.log(`Seed complete: ${10} members, ${12} meetings, ${attendanceCount.present + attendanceCount.absent} attendance records, ${repaymentNumber} repayments, and ${loans.length} loans.`);
   } finally {
     await closeDatabase();
