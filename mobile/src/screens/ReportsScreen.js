@@ -4,11 +4,10 @@ import {
   View,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
   Alert,
   ActivityIndicator
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import TouchableOpacity from '../components/InteractiveTouchable';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { useTranslation } from 'react-i18next';
@@ -261,7 +260,6 @@ export default function ReportsScreen() {
       ];
 
   const generatePdf = async (definition) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setGenerating(true);
     try {
       const summary = await getGroupSummary(GROUP_ID);

@@ -120,11 +120,11 @@ export function olChikiToDevanagari(text) {
   return result.replace(/[\u1C50-\u1C7F]/g, '');
 }
 
-export function sanitizeSpokenText(text, _lang = 'hi') {
+export function sanitizeSpokenText(text, lang = 'hi', keepOlChiki = false) {
   if (!text) return '';
   let str = String(text);
 
-  if (/[\u1C50-\u1C7F]/.test(str)) {
+  if (/[\u1C50-\u1C7F]/.test(str) && !(normalizeLanguageCode(lang) === 'sat' && keepOlChiki)) {
     str = olChikiToDevanagari(str);
   }
 
@@ -219,44 +219,47 @@ export async function speakText(text, langOrOptions = {}, maybeOptions = {}) {
   }
 
   const normalizedLang = normalizeLanguageCode(requestedLang);
-  const cleanText = sanitizeSpokenText(text, normalizedLang);
-  if (!cleanText) return;
 
   try {
-    await stopSpeaking();
-
-    const desiredLocale = getTtsLocaleForLanguage(normalizedLang);
-    const isEnglish = desiredLocale === 'en-IN';
-    let targetLanguage = desiredLocale;
+    const preferredLocales = {
+      en: 'en-IN',
+      hi: 'hi-IN',
+      sat: 'sat-IN',
+      ho: 'hoc-IN',
+      unr: 'unr-IN'
+    };
+    const preferredLocale = preferredLocales[normalizedLang] || 'hi-IN';
+    let voices = [];
 
     try {
-      const voices = await Speech.getAvailableVoicesAsync();
-      if (Array.isArray(voices) && voices.length > 0) {
-        if (isEnglish) {
-          const enIn = voices.find((v) => {
-            const l = String(v.language || '').toLowerCase().replace('_', '-');
-            return l === 'en-in';
-          });
-          const anyEn = voices.find((v) =>
-            String(v.language || '').toLowerCase().startsWith('en')
-          );
-          if (enIn) targetLanguage = enIn.language || 'en-IN';
-          else if (anyEn) targetLanguage = anyEn.language || 'en-IN';
-          else targetLanguage = 'en-IN';
-        } else {
-          const hasHindiVoice = voices.some((v) => {
-            const l = String(v.language || '').toLowerCase();
-            const id = String(v.identifier || '').toLowerCase();
-            return l.startsWith('hi') || l.includes('hin') || id.includes('hin');
-          });
-          targetLanguage = hasHindiVoice ? 'hi-IN' : desiredLocale;
-        }
-      } else {
-        targetLanguage = desiredLocale;
-      }
+      voices = await Speech.getAvailableVoicesAsync();
     } catch {
-      targetLanguage = desiredLocale;
+      voices = [];
     }
+
+    if (!Array.isArray(voices)) voices = [];
+    const preferredLanguage = preferredLocale.split('-')[0];
+    const preferredVoice = voices.find((voice) =>
+      String(voice.language || '').toLowerCase().replace('_', '-').startsWith(preferredLanguage)
+    );
+    const englishVoice = normalizedLang === 'en'
+      ? voices.find((voice) => String(voice.language || '').toLowerCase().startsWith('en'))
+      : null;
+    const hindiVoice = voices.find((voice) => {
+      const language = String(voice.language || '').toLowerCase();
+      const identifier = String(voice.identifier || '').toLowerCase();
+      return language.startsWith('hi') || language.includes('hin') || identifier.includes('hin');
+    });
+    const selectedVoice = preferredVoice || englishVoice || hindiVoice;
+    const targetLanguage = selectedVoice?.language || (normalizedLang === 'en' ? 'en-IN' : 'hi-IN');
+    const cleanText = sanitizeSpokenText(
+      text,
+      normalizedLang,
+      normalizedLang === 'sat' && Boolean(preferredVoice)
+    );
+    if (!cleanText) return;
+
+    await stopSpeaking();
 
     if (Platform.OS === 'android') {
       const toastMsg = i18n.t('permissions.tts_speaking_toast', {

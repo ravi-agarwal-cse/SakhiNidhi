@@ -80,13 +80,13 @@ describe('Tier 1: Performance, Code Splitting & Animation Contracts', () => {
     expect(meetingScreenContent).toContain('windowSize={5}');
     expect(meetingScreenContent).toContain('removeClippedSubviews={Platform.OS === \'android\'}');
     expect(meetingScreenContent).toContain('getItemLayout={getGridItemLayout}');
-    expect(meetingScreenContent).toContain('getItemLayout={getLoanItemLayout}');
+    expect(meetingScreenContent).not.toContain('getItemLayout={getLoanItemLayout}');
 
     // LoansScreen
     expect(loansScreenContent).toContain('FlatList');
     expect(loansScreenContent).toContain('windowSize={5}');
     expect(loansScreenContent).toContain('removeClippedSubviews={Platform.OS === \'android\'}');
-    expect(loansScreenContent).toContain('getItemLayout={getItemLayout}');
+    expect(loansScreenContent).not.toContain('getItemLayout={getItemLayout}');
 
     // CkycScreen
     expect(ckycScreenContent).toContain('FlatList');

@@ -5,7 +5,6 @@ import {
   StyleSheet,
   FlatList,
   Platform,
-  TouchableOpacity,
   Modal,
   TextInput,
   ScrollView,
@@ -13,18 +12,25 @@ import {
   ActivityIndicator
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import TouchableOpacity from '../components/InteractiveTouchable';
 import { useTranslation } from 'react-i18next';
-import { subscribeMobileSyncChanges } from '../services/sync';
+import { subscribeMobileSyncChanges, syncMobileWithCloud } from '../services/sync';
 import { Plus, Clock, X, CheckCircle2, AlertCircle, QrCode } from 'lucide-react-native';
 import {
   getDatabase,
   getGroupSummary,
   getLoansWithRemaining,
   disburseLoan,
+  recordLoanRepayment,
   subscribeLocalDbMutations
 } from '../services/db';
 import { getMemberAccessContext } from '../services/memberIdentity';
-import { calculateMonthlyInterest, evaluateLoanEligibility, generateRepaymentSchedule } from '../services/finance';
+import {
+  calculateAccruedInterestDue,
+  calculateMonthlyInterest,
+  evaluateLoanEligibility,
+  generateRepaymentSchedule
+} from '../services/finance';
 import { colors } from '../theme/colors';
 import Text from '../components/LocalizedText';
 import QrReceiptModal from '../components/QrReceiptModal';
@@ -33,7 +39,17 @@ import { localizeText } from '../services/textLocalization';
 const GROUP_ID = 1;
 const PURPOSE_KEYS = ['farming', 'livestock', 'shop', 'tools', 'school', 'other'];
 
-const LoanCardItem = React.memo(({ item, t, language, onOpenReceipt }) => {
+const LoanCardItem = React.memo(({
+  item,
+  t,
+  language,
+  onOpenReceipt,
+  repaymentAmount,
+  maxRepayableAmount,
+  repaymentPending,
+  onRepaymentAmountChange,
+  onRepay
+}) => {
   const remaining = Number(item.remaining_principal ?? item.principal) || 0;
   const interest = calculateMonthlyInterest(remaining, item.interest_rate ?? 2);
   const monthlyEmi = generateRepaymentSchedule(
@@ -93,6 +109,40 @@ const LoanCardItem = React.memo(({ item, t, language, onOpenReceipt }) => {
         </View>
       </View>
 
+      {status !== 'closed' && status !== 'paid' && status !== 'cancelled' && remaining > 0 ? (
+        <View style={styles.repaymentForm}>
+          <Text style={styles.repaymentLimit}>
+            {t('loans.max_repayable', { defaultValue: 'Maximum payment due' })}: ₹{maxRepayableAmount.toLocaleString('en-IN')}
+          </Text>
+          <View style={styles.repaymentActionRow}>
+            <View style={styles.repaymentInputWrap}>
+              <Text style={styles.rupeePrefix}>₹</Text>
+              <TextInput
+                accessibilityLabel={t('loans.repay_amount_label')}
+                style={styles.repaymentInput}
+                value={String(repaymentAmount ?? '')}
+                onChangeText={(value) => onRepaymentAmountChange(item.id, value)}
+                keyboardType="number-pad"
+                maxLength={9}
+                placeholder={String(maxRepayableAmount)}
+                placeholderTextColor="#94A3B8"
+                editable={!repaymentPending}
+              />
+            </View>
+            <TouchableOpacity
+              accessibilityLabel={t('loans.repay_now', { defaultValue: 'Record payment' })}
+              style={[styles.repayNowBtn, repaymentPending && styles.disabledBtn]}
+              onPress={() => onRepay(item, maxRepayableAmount)}
+              disabled={repaymentPending}
+            >
+              {repaymentPending
+                ? <ActivityIndicator size="small" color="#FFFFFF" />
+                : <Text style={styles.repayNowText}>{t('loans.repay_now', { defaultValue: 'Record payment' })}</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
+
       {onOpenReceipt ? (
         <TouchableOpacity
           style={styles.qrReceiptBtn}
@@ -119,6 +169,9 @@ export default function LoansScreen() {
   const [saving, setSaving] = useState(false);
   const [groupName, setGroupName] = useState('सखीनिधि SHG');
   const [memberSavingsMap, setMemberSavingsMap] = useState({});
+  const [repaymentHistory, setRepaymentHistory] = useState([]);
+  const [repaymentAmounts, setRepaymentAmounts] = useState({});
+  const [repaymentSavingId, setRepaymentSavingId] = useState(null);
   const [qrReceipt, setQrReceipt] = useState(null);
   const [access, setAccess] = useState({ isMember: false, isPresident: false, selfMember: null });
   const [form, setForm] = useState({
@@ -132,7 +185,12 @@ export default function LoansScreen() {
     try {
       const context = await getMemberAccessContext(GROUP_ID);
       setAccess(context);
-      const allLoans = await getLoansWithRemaining(GROUP_ID);
+      const db = await getDatabase();
+      const [allLoans, allRepayments] = await Promise.all([
+        getLoansWithRemaining(GROUP_ID),
+        db.getAllAsync('SELECT * FROM repayments;')
+      ]);
+      setRepaymentHistory(allRepayments);
       // Normal members only ever see their own borrowings.
       setLoans(
         context.isMember
@@ -239,10 +297,53 @@ export default function LoansScreen() {
       }));
       return;
     }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     resetForm();
     setShowForm(true);
   };
+
+  const handleRepaymentAmountChange = useCallback((loanId, rawValue) => {
+    const amount = String(rawValue).replace(/[^0-9]/g, '');
+    setRepaymentAmounts((previous) => ({ ...previous, [loanId]: amount }));
+  }, []);
+
+  const handleRepayLoan = useCallback(async (loan, maxRepayableAmount) => {
+    const amount = Number(repaymentAmounts[loan.id]);
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      Alert.alert(t('loans.repayment_invalid_amount'));
+      return;
+    }
+    if (amount > maxRepayableAmount) {
+      Alert.alert(
+        t('loans.repayment_invalid_amount'),
+        `${t('loans.max_repayable', { defaultValue: 'Maximum payment due' })}: ₹${maxRepayableAmount.toLocaleString('en-IN')}`
+      );
+      return;
+    }
+
+    setRepaymentSavingId(loan.id);
+    try {
+      await recordLoanRepayment(loan.id, amount);
+      setRepaymentAmounts((previous) => {
+        const next = { ...previous };
+        delete next[loan.id];
+        return next;
+      });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert(t('loans.repayment_success', { amount: amount.toLocaleString('en-IN') }));
+      await Promise.all([loadLoans(), loadFund()]);
+      void syncMobileWithCloud().then((result) => {
+        if (!result.success && !result.demoMode) {
+          console.warn('Loan repayment saved locally; cloud synchronization is pending.', result.error);
+        }
+      }).catch((error) => {
+        console.warn('Loan repayment saved locally; cloud synchronization is pending.', error.message);
+      });
+    } catch (error) {
+      Alert.alert(t('loans.repayment_error'), error.message);
+    } finally {
+      setRepaymentSavingId(null);
+    }
+  }, [loadFund, loadLoans, repaymentAmounts, t]);
 
   const handleDisburseLoan = async () => {
     const memberId = form.memberId;
@@ -315,16 +416,30 @@ export default function LoansScreen() {
         t={t}
         language={i18n.language}
         onOpenReceipt={handleOpenLoanReceipt}
+        repaymentAmount={repaymentAmounts[item.id]}
+        maxRepayableAmount={
+          (Number(item.remaining_principal ?? item.principal) || 0)
+          + calculateAccruedInterestDue(
+            item,
+            repaymentHistory.filter((repayment) => Number(repayment.loan_id) === Number(item.id))
+          )
+        }
+        repaymentPending={repaymentSavingId === item.id}
+        onRepaymentAmountChange={handleRepaymentAmountChange}
+        onRepay={handleRepayLoan}
       />
     ),
-    [handleOpenLoanReceipt, i18n.language, t]
+    [
+      handleOpenLoanReceipt,
+      handleRepayLoan,
+      handleRepaymentAmountChange,
+      i18n.language,
+      repaymentAmounts,
+      repaymentHistory,
+      repaymentSavingId,
+      t
+    ]
   );
-  const getItemLayout = useCallback((data, index) => ({
-    length: 142,
-    offset: 142 * index,
-    index
-  }), []);
-
   return (
     <View style={styles.container}>
       <FlatList
@@ -337,7 +452,6 @@ export default function LoansScreen() {
         removeClippedSubviews={Platform.OS === 'android'}
         maxToRenderPerBatch={10}
         initialNumToRender={8}
-        getItemLayout={getItemLayout}
         showsVerticalScrollIndicator={false}
         overScrollMode="never"
         ListHeaderComponent={
@@ -600,6 +714,32 @@ const styles = StyleSheet.create({
   detailItem: { alignItems: 'flex-start' },
   detailLabel: { fontSize: 11, color: '#64748B', fontWeight: '600' },
   detailValue: { fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 2 },
+  repaymentForm: { marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  repaymentLimit: { fontSize: 10, fontWeight: '700', color: '#64748B', marginBottom: 6 },
+  repaymentActionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  repaymentInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    backgroundColor: '#F8FAFC'
+  },
+  rupeePrefix: { fontSize: 13, color: '#64748B', fontWeight: '800' },
+  repaymentInput: { flex: 1, paddingVertical: 9, paddingHorizontal: 4, color: '#0F172A', fontWeight: '800' },
+  repayNowBtn: {
+    minWidth: 116,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  repayNowText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
+  disabledBtn: { opacity: 0.6 },
   emptyCard: {
     backgroundColor: '#FFFFFF',
     padding: 40,

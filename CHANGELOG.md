@@ -14,11 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Environment-driven, idempotent demo seeding and a one-group JSON export importer with sensitive-field encryption.
 - Mobile meeting savings can now be entered once and applied to all present members.
 - Mobile text transliteration localizes displayed names and CKYC free text without sending data to an external translation service.
+- Mobile buttons provide haptic and selected-language spoken feedback; microphone, camera, and vibration permissions are included in native builds.
 
 ### Changed
 - Web and mobile clients now sync through the standalone API and retain offline-first local queues.
 - API, web, and Android configuration now use MongoDB/API environment variables; GitHub APK builds require only the public API origin.
 - Loan eligibility and group-fund calculations exclude reversed savings and repayments; loan-purpose labels follow the selected app language.
+- Weekly meetings and the loans screen accept partial or early loan repayments, with overpayment checks against the current accrued balance.
 
 ### Removed
 - Supabase SDK wrappers, Edge Function, SQL schema/migrations, RLS policies, and client dependency.

@@ -6,14 +6,12 @@ import {
   Image,
   Modal,
   View,
-  Pressable,
   ScrollView,
-  TouchableOpacity,
   StyleSheet,
   Alert,
   useWindowDimensions
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import TouchableOpacity from '../components/InteractiveTouchable';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -62,7 +60,6 @@ function VoiceNavigationButton({ navigation }) {
     const language = normalizeLanguageCode(i18n.language);
     setIsListening(true);
     try {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       const result = await listenForVoiceCommand({ lang: language, context: 'global' });
       if (!result.ok) {
         await announceVoiceConfirmation({
@@ -113,6 +110,7 @@ function VoiceNavigationButton({ navigation }) {
       accessibilityRole="button"
       accessibilityLabel={t('voice.assistant_title', { defaultValue: 'Voice navigation' })}
       accessibilityState={{ busy: isListening }}
+      suppressSpeechFeedback
       onPress={handlePress}
       disabled={isListening}
       style={[styles.voiceBtn, isListening && styles.voiceBtnListening]}
@@ -177,10 +175,11 @@ function LanguageMenu() {
             paddingBottom: Math.max(16, insets.bottom + 8)
           }
         ]}>
-          <Pressable
+          <TouchableOpacity
             style={StyleSheet.absoluteFill}
             accessibilityRole="button"
             accessibilityLabel={t('common.close', { defaultValue: 'Close language menu' })}
+            activeOpacity={1}
             onPress={() => setOpen(false)}
           />
           <View style={[styles.modalSheet, { maxWidth: Math.min(420, width - 32), maxHeight: height - insets.top - insets.bottom - 32 }]}>
@@ -331,6 +330,7 @@ export default function RootNavigator() {
         screenOptions={({ navigation }) => ({
           lazy: true,
           animation: 'none',
+          tabBarButton: (props) => <TouchableOpacity {...props} />,
           headerStyle: { backgroundColor: colors.surface, elevation: 1, shadowOpacity: 0.05 },
           headerShadowVisible: false,
           headerTitleStyle: { fontWeight: '900', color: colors.primary, fontSize: 17 },

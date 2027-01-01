@@ -4,7 +4,6 @@ import {
   View,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
   RefreshControl,
   Modal,
   TextInput,
@@ -12,6 +11,7 @@ import {
   ActivityIndicator
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import TouchableOpacity from '../components/InteractiveTouchable';
 import { useTranslation } from 'react-i18next';
 import { speakHindi } from '../services/permissions';
 import {
@@ -164,14 +164,12 @@ export default function HomeScreen({ navigation }) {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     await syncMobileWithCloud();
     await loadData();
     setRefreshing(false);
   };
 
   const speakBalance = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     speakHindi(
       t('home.balance_speech', {
         fundBalance: balance.fund,
@@ -183,7 +181,6 @@ export default function HomeScreen({ navigation }) {
   };
 
   const handlePressTile = (screenName, params = {}) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     navigation.navigate(screenName, params);
   };
 
@@ -254,6 +251,7 @@ export default function HomeScreen({ navigation }) {
         <TouchableOpacity
           activeOpacity={0.92}
           onPress={speakBalance}
+          suppressSpeechFeedback
           style={styles.balanceCard}
         >
           <View style={styles.cardHeader}>
@@ -395,7 +393,6 @@ export default function HomeScreen({ navigation }) {
         <TouchableOpacity
           activeOpacity={0.9}
           onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             setShowAddMember(true);
           }}
           style={styles.addMemberBanner}

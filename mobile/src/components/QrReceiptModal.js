@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, View, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, ScrollView } from 'react-native';
+import { Modal, View, StyleSheet, ActivityIndicator, Alert, ScrollView } from 'react-native';
+import TouchableOpacity from './InteractiveTouchable';
 import { SvgXml } from 'react-native-svg';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';

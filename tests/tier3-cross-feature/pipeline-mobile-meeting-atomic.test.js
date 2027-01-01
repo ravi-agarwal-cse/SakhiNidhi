@@ -214,4 +214,19 @@ describe('Tier 3: Mobile Pipeline — Atomic Meeting Transactions & Cross-Featur
     });
     expect((await getGroupSummary(1)).fundBalance).toBe(500);
   });
+
+  it('rejects an overpayment during meeting lock without leaving partial meeting records', async () => {
+    const meetingsBefore = await db.getAllAsync('SELECT * FROM meetings;');
+
+    await expect(lockMeetingAtomic({
+      groupId: 1,
+      attendanceMap: { 1: 'present' },
+      savingsMap: { 1: 100 },
+      repaymentsMap: { 1: 100000 }
+    })).rejects.toThrow(/cannot exceed the current amount due/);
+
+    expect(await db.getAllAsync('SELECT * FROM meetings;')).toEqual(meetingsBefore);
+    expect(await db.getAllAsync('SELECT * FROM savings;')).toHaveLength(0);
+    expect(await db.getAllAsync('SELECT * FROM repayments;')).toHaveLength(0);
+  });
 });

@@ -10,6 +10,7 @@ import {
   getDatabase,
   getMembers,
   isMemberStrictlyVerified,
+  recordLoanRepayment,
   removeMember
 } from '../../mobile/src/services/db.js';
 import { resetMockDatabase } from '../mocks/expo-sqlite.mock.js';
@@ -221,5 +222,33 @@ describe('Tier 1: Mobile SQLite Database Engine & Relational Schema', () => {
 
     const loans = await getLoansWithRemaining(1);
     expect(loans.find((item) => item.id === 1).remaining_principal).toBe(5000);
+  });
+
+  it('records partial and early loan payments, ignores reversed payments, and rejects overpayment', async () => {
+    const db = await getDatabase();
+    const today = new Date().toISOString().slice(0, 10);
+    await db.runAsync('UPDATE loans SET disbursed_date = ? WHERE id = ?;', [today, 1]);
+
+    const firstPayment = await recordLoanRepayment(1, 400, { date: today });
+    expect(firstPayment).toMatchObject({
+      amount: 400,
+      principalPaid: 400,
+      remainingPrincipal: 4600
+    });
+
+    await db.runAsync('UPDATE repayments SET reversed = 1 WHERE id = ?;', [firstPayment.repaymentId]);
+    const secondPayment = await recordLoanRepayment(1, 400, { date: today });
+    expect(secondPayment).toMatchObject({
+      amount: 400,
+      principalPaid: 400,
+      remainingPrincipal: 4600
+    });
+
+    await expect(recordLoanRepayment(1, 5001, { date: today }))
+      .rejects.toThrow(/cannot exceed the current amount due/);
+
+    const payoff = await recordLoanRepayment(1, 4600, { date: today });
+    expect(payoff).toMatchObject({ remainingPrincipal: 0, loanStatus: 'closed' });
+    expect((await getLoansWithRemaining(1)).find((item) => item.id === 1).remaining_principal).toBe(0);
   });
 });

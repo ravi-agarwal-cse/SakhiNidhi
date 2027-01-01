@@ -30,6 +30,12 @@ function notifyLocalDbMutation(table) {
   }
 }
 
+function isActiveRepayment(repayment) {
+  return Number(repayment?.reversed) !== 1
+    && repayment?.reversed !== true
+    && repayment?.is_reversed !== true;
+}
+
 // The founding demo members only belong to the offline local-demo build. In a
 // cloud-authenticated build the roster arrives from Supabase, so seeding it
 // locally would upload duplicate people on every fresh install.
@@ -783,11 +789,17 @@ export async function recordLoanRepayment(loanId, amount, options = {}) {
       throw new Error(`Loan ${id} is already ${loan.status}`);
     }
 
-    const existingReps = await db.getAllAsync('SELECT * FROM repayments WHERE loan_id = ?;', [id]);
+    const existingReps = (await db.getAllAsync(
+      'SELECT * FROM repayments WHERE loan_id = ?;',
+      [id]
+    )).filter(isActiveRepayment);
     const alreadyPrincipalPaid = existingReps.reduce((sum, r) => sum + (Number(r.principal_paid) || 0), 0);
     const currentRemaining = Math.max(0, (Number(loan.principal) || 0) - alreadyPrincipalPaid);
 
     const interestDue = calculateAccruedInterestDue(loan, existingReps, dateStr);
+    if (payAmount > currentRemaining + interestDue) {
+      throw new Error(`Repayment cannot exceed the current amount due of ₹${currentRemaining + interestDue}.`);
+    }
     const split = splitRepayment(payAmount, currentRemaining, loan.interest_rate ?? 2, interestDue);
 
     const repRes = await db.runAsync(
@@ -919,10 +931,16 @@ export async function lockMeetingAtomic({
         throw new Error(`Loan ${loanId} is already ${loan.status}`);
       }
 
-      const existingReps = await db.getAllAsync('SELECT * FROM repayments WHERE loan_id = ?;', [loanId]);
+      const existingReps = (await db.getAllAsync(
+        'SELECT * FROM repayments WHERE loan_id = ?;',
+        [loanId]
+      )).filter(isActiveRepayment);
       const alreadyPrincipalPaid = existingReps.reduce((sum, r) => sum + (Number(r.principal_paid) || 0), 0);
       const currentRemaining = Math.max(0, (Number(loan.principal) || 0) - alreadyPrincipalPaid);
       const interestDue = calculateAccruedInterestDue(loan, existingReps, meetingDate);
+      if (amount > currentRemaining + interestDue) {
+        throw new Error(`Repayment for loan ${loanId} cannot exceed the current amount due of ₹${currentRemaining + interestDue}.`);
+      }
       const split = splitRepayment(amount, currentRemaining, loan.interest_rate ?? 2, interestDue);
 
       await db.runAsync(

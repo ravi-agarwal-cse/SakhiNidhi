@@ -6,12 +6,12 @@ import {
   ScrollView,
   FlatList,
   Platform,
-  TouchableOpacity,
   TextInput,
   Alert,
   Modal
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import TouchableOpacity from '../components/InteractiveTouchable';
 import { useTranslation } from 'react-i18next';
 import { speakHindi } from '../services/permissions';
 import { subscribeMobileSyncChanges, syncMobileWithCloud } from '../services/sync';
@@ -83,9 +83,9 @@ const SavingsMemberCard = React.memo(({ item, isPresent, amount, onChangeAmount,
 });
 
 // Memoized Loan Repayment Card (Step 3)
-const LoanRepaymentCard = React.memo(({ item, isPaid, suggested, onRepay, labels, language }) => (
+const LoanRepaymentCard = React.memo(({ item, amount, isPaid, suggested, onAmountChange, onRepay, labels, language }) => (
   <View style={styles.loanCard}>
-    <View style={{ flex: 1, marginRight: 10 }}>
+    <View style={styles.loanSummary}>
       <Text style={styles.loanBorrower} numberOfLines={1} ellipsizeMode="tail">
         {localizeText(item.borrower_name, language)}
       </Text>
@@ -93,14 +93,30 @@ const LoanRepaymentCard = React.memo(({ item, isPaid, suggested, onRepay, labels
         {labels.principal}: ₹{Number(item.remaining_principal ?? item.principal).toLocaleString('en-IN')} • {labels.interest} {item.interest_rate || 2}%
       </Text>
     </View>
-    <TouchableOpacity
-      style={styles.emiBtn}
-      onPress={() => onRepay(item.id, isPaid ? 0 : suggested)}
-    >
-      <Text style={styles.emiBtnText} numberOfLines={1} adjustsFontSizeToFit>
-        {isPaid ? `₹${suggested.toLocaleString('en-IN')} ✓` : `${labels.takeEmi} (₹${suggested.toLocaleString('en-IN')})`}
-      </Text>
-    </TouchableOpacity>
+    <Text style={styles.repaymentInputLabel}>{labels.repaymentAmount}</Text>
+    <View style={styles.repaymentControls}>
+      <View style={styles.repaymentInputWrap}>
+        <Text style={styles.rupeeSign}>₹</Text>
+        <TextInput
+          accessibilityLabel={labels.repaymentAmount}
+          style={styles.repaymentInput}
+          value={String(amount ?? '')}
+          onChangeText={(value) => onAmountChange(item.id, value)}
+          keyboardType="number-pad"
+          maxLength={8}
+          placeholder={String(suggested)}
+          placeholderTextColor="#94A3B8"
+        />
+      </View>
+      <TouchableOpacity
+        style={styles.emiBtn}
+        onPress={() => onRepay(item.id, isPaid ? 0 : suggested)}
+      >
+        <Text style={styles.emiBtnText} numberOfLines={1} adjustsFontSizeToFit>
+          {isPaid ? `₹${Number(amount).toLocaleString('en-IN')} ✓` : `${labels.takeEmi} (₹${suggested.toLocaleString('en-IN')})`}
+        </Text>
+      </TouchableOpacity>
+    </View>
   </View>
 ));
 
@@ -193,7 +209,6 @@ export default function MeetingScreen({ navigation }) {
   }, [currentStep, loadData]);
 
   const handleToggleAttendance = useCallback((memberId) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setAttendance((prev) => ({
       ...prev,
       [memberId]: prev[memberId] === 'present' ? 'absent' : 'present'
@@ -212,7 +227,6 @@ export default function MeetingScreen({ navigation }) {
       }));
       return;
     }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setSavings((current) =>
       applyAmountToPresentMembers(bulkSavingsAmount, members, attendance, current)
     );
@@ -223,7 +237,6 @@ export default function MeetingScreen({ navigation }) {
   }, []);
 
   const handleRepay = useCallback((loanId, amount) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setRepayments((prev) => {
       const next = { ...prev };
       if (amount > 0) next[loanId] = amount;
@@ -232,10 +245,19 @@ export default function MeetingScreen({ navigation }) {
     });
   }, []);
 
+  const handleRepaymentAmountChange = useCallback((loanId, rawValue) => {
+    const amount = String(rawValue).replace(/[^0-9]/g, '');
+    setRepayments((previous) => {
+      const next = { ...previous };
+      if (amount) next[loanId] = amount;
+      else delete next[loanId];
+      return next;
+    });
+  }, []);
+
   const handleNextStep = useCallback((targetStep) => {
     if (targetStep < 1 || targetStep > 4) return;
     if (targetStep <= currentStep) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       setCurrentStep(targetStep);
       return;
     }
@@ -277,7 +299,6 @@ export default function MeetingScreen({ navigation }) {
         return;
       }
     }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setMaxUnlockedStep((prev) => Math.max(prev, targetStep));
     setCurrentStep(targetStep);
   }, [attendance, currentStep, maxUnlockedStep, members, savings, t]);
@@ -501,7 +522,8 @@ export default function MeetingScreen({ navigation }) {
     absent: t('meeting.mark_absent'),
     principal: t('loans.balance_principal'),
     interest: t('loans.monthly_interest'),
-    takeEmi: t('meeting.take_emi')
+    takeEmi: t('meeting.take_emi'),
+    repaymentAmount: t('loans.repay_amount_label')
   }), [t]);
 
   const renderAttendanceItem = useCallback(({ item }) => (
@@ -534,14 +556,16 @@ export default function MeetingScreen({ navigation }) {
     return (
       <LoanRepaymentCard
         item={item}
-        isPaid={Boolean(repayments[item.id])}
+        amount={repayments[item.id] ?? ''}
+        isPaid={Number(repayments[item.id]) > 0}
         suggested={suggested}
+        onAmountChange={handleRepaymentAmountChange}
         onRepay={handleRepay}
         labels={labels}
         language={i18n.language}
       />
     );
-  }, [handleRepay, i18n.language, labels, repaymentHistory, repayments]);
+  }, [handleRepay, handleRepaymentAmountChange, i18n.language, labels, repaymentHistory, repayments]);
 
   const memberKeyExtractor = useCallback((item) => String(item.id), []);
   const loanKeyExtractor = useCallback((item) => String(item.id), []);
@@ -552,17 +576,12 @@ export default function MeetingScreen({ navigation }) {
     index
   }), []);
 
-  const getLoanItemLayout = useCallback((data, index) => ({
-    length: 88,
-    offset: 88 * index,
-    index
-  }), []);
-
   const VoiceButton = (
     <TouchableOpacity
       style={[styles.voiceBtn, listening && styles.voiceBtnActive]}
       onPress={handleVoice}
       accessibilityLabel={t('meeting.voice_action')}
+      suppressSpeechFeedback
     >
       <Mic size={16} color={listening ? '#FFFFFF' : '#165A3E'} />
       <Text style={[styles.voiceBtnText, listening && { color: '#FFFFFF' }]}>
@@ -803,7 +822,6 @@ export default function MeetingScreen({ navigation }) {
             maxToRenderPerBatch={10}
             initialNumToRender={8}
             removeClippedSubviews={Platform.OS === 'android'}
-            getItemLayout={getLoanItemLayout}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.stepListContent}
             ListHeaderComponent={
@@ -1112,21 +1130,32 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 14,
     marginBottom: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     borderWidth: 1.5,
     borderColor: '#E2E8F0'
   },
+  loanSummary: { marginBottom: 8 },
   loanBorrower: { fontSize: 13, fontWeight: '900', color: '#0F172A' },
   loanDetails: { fontSize: 10, color: '#64748B', fontWeight: '600', marginTop: 2 },
+  repaymentInputLabel: { fontSize: 10, color: '#64748B', fontWeight: '700', marginBottom: 4 },
+  repaymentControls: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  repaymentInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 10
+  },
+  repaymentInput: { flex: 1, paddingVertical: 8, fontSize: 14, fontWeight: '800', color: '#0F172A' },
   emiBtn: {
     backgroundColor: colors.primarySurface,
     borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     flexShrink: 0,
-    maxWidth: '48%',
+    maxWidth: '55%',
     alignItems: 'center'
   },
   emiBtnText: { fontSize: 11, fontWeight: '800', color: colors.primary },

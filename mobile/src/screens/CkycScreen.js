@@ -6,7 +6,6 @@ import {
   FlatList,
   Platform,
   PanResponder,
-  TouchableOpacity,
   TextInput,
   Modal,
   ScrollView,
@@ -17,6 +16,7 @@ import {
 } from 'react-native';
 import Svg, { Path, SvgXml } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
+import TouchableOpacity from '../components/InteractiveTouchable';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useTranslation } from 'react-i18next';
@@ -527,7 +527,6 @@ export default function CkycScreen() {
       }));
       return;
     }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setEditing(null);
     setForm(emptyForm);
     setShowForm(true);
@@ -572,7 +571,6 @@ export default function CkycScreen() {
   }, [t]);
 
   const openEdit = useCallback((member) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setEditing(member);
     setForm({
       name: member.name || '',
@@ -616,7 +614,7 @@ export default function CkycScreen() {
 
       const options = {
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
+        allowsEditing: false,
         quality: 0.7,
         exif: false
       };

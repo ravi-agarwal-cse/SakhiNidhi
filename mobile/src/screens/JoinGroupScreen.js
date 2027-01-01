@@ -5,9 +5,9 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
-  TouchableOpacity,
   View
 } from 'react-native';
+import TouchableOpacity from '../components/InteractiveTouchable';
 import {
   ArrowRight,
   Check,
