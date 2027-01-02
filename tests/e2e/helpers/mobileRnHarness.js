@@ -5,7 +5,7 @@ import * as vite from 'vite';
 import * as i18nextModule from 'i18next';
 import * as sqliteMock from '../../mocks/expo-sqlite.mock.js';
 import * as secureStoreMock from '../../mocks/expo-secure-store.mock.js';
-import * as avMock from '../../mocks/expo-av.mock.js';
+import * as audioMock from '../../mocks/expo-audio.mock.js';
 import * as mobileDbModule from '../../../mobile/src/services/db.js';
 import * as mobileFinanceModule from '../../../mobile/src/services/finance.js';
 import * as mobileSecureStorageModule from '../../../mobile/src/services/secureStorage.js';
@@ -638,7 +638,7 @@ export function createMobileHarness(options = {}) {
     'expo-image-picker': expoImagePickerMock,
     'expo-sqlite': sqliteWrapperMock,
     'expo-secure-store': secureStoreMock,
-    'expo-av': avMock,
+    'expo-audio': audioMock,
     'react-i18next': reactI18nextMock,
     i18next: i18nextModule
   };

@@ -275,7 +275,7 @@ if (globalThis.window) {
   });
 }
 
-// 10. Native Mobile Mocks (expo-sqlite, expo-secure-store, expo-av, expo-speech, react-native)
+// 10. Native Mobile Mocks (expo-sqlite, expo-secure-store, expo-audio, expo-speech, react-native)
 // Resolved through the test-mode aliases in vite.config.js so packages that
 // only exist under mobile/node_modules are still mocked.
 

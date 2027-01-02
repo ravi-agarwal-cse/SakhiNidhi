@@ -1,4 +1,4 @@
-import { Audio } from 'expo-av';
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 
 // Supported sound keys contract
 export const VALID_SOUND_KEYS = ['tap', 'coin', 'cash', 'success', 'error', 'bell'];
@@ -50,15 +50,13 @@ function log(message) {
 async function ensureAudioMode() {
   if (isAudioModeConfigured) return;
   try {
-    if (Audio && typeof Audio.setAudioModeAsync === 'function') {
-      await Audio.setAudioModeAsync({
-        playsInSilentModeIOS: true,
-        shouldDuckAndroid: true,
-        staysActiveInBackground: false,
-      });
-      isAudioModeConfigured = true;
-      log('[AudioMode] Configured: playsInSilentModeIOS=true, shouldDuckAndroid=true');
-    }
+    await setAudioModeAsync({
+      playsInSilentMode: true,
+      interruptionMode: 'duckOthers',
+      shouldPlayInBackground: false
+    });
+    isAudioModeConfigured = true;
+    log('[AudioMode] Configured: playsInSilentMode=true, interruptionMode=duckOthers');
   } catch (err) {
     log(`[AudioMode] Warning: Configuration failed: ${err?.message || err}`);
   }
@@ -78,11 +76,9 @@ export async function preload(soundKeys = VALID_SOUND_KEYS) {
       continue;
     }
     try {
-      const { sound } = await Audio.Sound.createAsync(
-        asset,
-        { shouldPlay: false, volume: isMuted ? 0 : currentVolume }
-      );
-      soundCache.set(key, sound);
+      const player = createAudioPlayer(asset);
+      player.volume = isMuted ? 0 : currentVolume;
+      soundCache.set(key, player);
       log(`[Preload] ${key}`);
     } catch (err) {
       log(`[Preload] Error loading '${key}': ${err?.message || err}`);
@@ -110,34 +106,20 @@ export async function play(soundKey) {
         log(`[Play] Missing asset for '${soundKey}'`);
         return;
       }
-      const res = await Audio.Sound.createAsync(
-        asset,
-        { shouldPlay: false, volume: isMuted ? 0 : currentVolume }
-      );
-      sound = res.sound;
+      sound = createAudioPlayer(asset);
+      sound.volume = isMuted ? 0 : currentVolume;
       soundCache.set(soundKey, sound);
     }
 
     activeSound = sound;
 
-    // Reset playback position if supported by native runtime/mock
-    if (typeof sound.setPositionAsync === 'function') {
-      try {
-        await sound.setPositionAsync(0);
-      } catch {}
+    try {
+      await sound.seekTo(0);
+    } catch (err) {
+      log(`[Play] Error resetting '${soundKey}': ${err?.message || err}`);
     }
-
-    // Apply current volume
-    if (typeof sound.setVolumeAsync === 'function') {
-      try {
-        await sound.setVolumeAsync(isMuted ? 0 : currentVolume);
-      } catch {}
-    }
-
-    // Trigger playback
-    if (typeof sound.playAsync === 'function') {
-      await sound.playAsync();
-    }
+    sound.volume = isMuted ? 0 : currentVolume;
+    sound.play();
 
     log(`[Play] ${soundKey}`);
   } catch (err) {
@@ -150,8 +132,8 @@ export async function play(soundKey) {
  */
 export async function stop() {
   try {
-    if (activeSound && typeof activeSound.stopAsync === 'function') {
-      await activeSound.stopAsync();
+    if (activeSound && typeof activeSound.pause === 'function') {
+      activeSound.pause();
       log('[Stop] Active audio stopped');
     }
   } catch (err) {
@@ -166,10 +148,8 @@ export async function stop() {
 export function setVolume(volume) {
   currentVolume = Math.max(0, Math.min(1, Number(volume) || 0));
   log(`[Volume] Set to ${currentVolume}`);
-  if (activeSound && !isMuted && typeof activeSound.setVolumeAsync === 'function') {
-    activeSound.setVolumeAsync(currentVolume).catch((err) => {
-      log(`[Volume] Error: ${err?.message || err}`);
-    });
+  if (activeSound && !isMuted) {
+    activeSound.volume = currentVolume;
   }
 }
 
@@ -180,10 +160,8 @@ export function setVolume(volume) {
 export function mute(muted) {
   isMuted = Boolean(muted);
   log(`[Mute] ${isMuted}`);
-  if (activeSound && typeof activeSound.setVolumeAsync === 'function') {
-    activeSound.setVolumeAsync(isMuted ? 0 : currentVolume).catch((err) => {
-      log(`[Mute] Error: ${err?.message || err}`);
-    });
+  if (activeSound) {
+    activeSound.volume = isMuted ? 0 : currentVolume;
   }
 }
 
@@ -201,10 +179,12 @@ export function getDebugLog() {
 export async function unloadAll() {
   for (const sound of soundCache.values()) {
     try {
-      if (typeof sound.unloadAsync === 'function') {
-        await sound.unloadAsync();
+      if (typeof sound.remove === 'function') {
+        sound.remove();
       }
-    } catch {}
+    } catch (err) {
+      log(`[Unload] Error unloading sound: ${err?.message || err}`);
+    }
   }
   soundCache.clear();
   activeSound = null;

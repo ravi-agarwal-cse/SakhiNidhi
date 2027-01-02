@@ -154,6 +154,12 @@ export async function requestCameraPermission() {
     return true;
   } catch (err) {
     console.warn('[SakhiNidhi Permissions] Error requesting camera permission:', err);
+    Alert.alert(
+      i18n.t('permissions.camera_title', { defaultValue: 'कैमरा अनुमति आवश्यक है' }),
+      err?.message || i18n.t('permissions.camera_message', {
+        defaultValue: 'Please allow camera access in Android Settings and try again.'
+      })
+    );
     return false;
   }
 }

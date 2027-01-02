@@ -22,7 +22,7 @@ The platform operates as a dual-client system:
 - **Web Initial Payload Reduced by 94.5%**: Decomposed a monolithic **1,539.25 kB** bundle into 6 fine-grained vendor chunks and 10 on-demand lazy routes, cutting entry JavaScript to **85.89 kB (20.27 kB gzipped)**.
 - **60fps Fluid GPU Animations**: Replaced continuous, fragment-shader-heavy Gaussian blur divs (`blur-[140px]`) with lightweight CSS radial gradients, promoted layers to the GPU compositor (`translate3d(0, -7px, 0)`), removed permanent `will-change` properties, and enforced `@media (prefers-reduced-motion: reduce)` accessibility.
 - **Mobile List Virtualization**: Converted unbounded `.map()` lists to high-performance `FlatList` components with windowing (`windowSize={5}`) and memory clipping on Android, memoizing card elements and eliminating frame drops.
-- **Unified Cross-Platform Audio System**: Built a shared audio contract (`play`, `stop`, `preload`, `setVolume`, `mute`, `getDebugLog`) with procedural Web Audio synthesis fallback on web, native `expo-av` on mobile (with iOS silent mode and Android ducking), and bundled 6 authentic PCM WAV sound effects.
+- **Unified Cross-Platform Audio System**: Built a shared audio contract (`play`, `stop`, `preload`, `setVolume`, `mute`, `getDebugLog`) with procedural Web Audio synthesis fallback on web, native `expo-audio` on mobile (with silent-mode playback and Android ducking), and bundled 6 PCM WAV sound effects.
 - **Master Branding Deployed**: Cropped and generated a complete suite of 29 brand assets from the user's master circular emblem (`media_1795491985125_6bc06cde.jpg`), updated `Onboarding.jsx` and `LoadingFallback.jsx` to use `/logo.png`, and removed obsolete SVGs (`public/icons/icon-*.svg`), stale Capacitor APK (`public/downloads/sakhinidhi.apk`), legacy `scripts/build-apk.js`, and stale `android/app/src/main/assets/public/` assets.
 - **Zero-Trust Security**: Removed all hardcoded Supabase credentials and JWTs, added strict CORS origin `Set` validation, added defense-in-depth CSP and Permissions-Policy headers, enforced HTTPS, disabled Android ADB backups (`allowBackup="false"` in both `mobile/app.json` and `AndroidManifest.xml`), eliminated plaintext `pin` columns/defaults across SQLite and Dexie, and protected credentials & salted SHA-256 PINs via `expo-secure-store`.
 - **258 of 258 Automated Tests Passing**: Expanded test coverage from 16 tests to **258 passing tests across 49 test files spanning 5 tiers + baseline unit/service suites**, achieving a 100% pass rate with 0 build errors and 0 `exhaustive-deps` / unused-var lint warnings.
@@ -43,7 +43,7 @@ The platform operates as a dual-client system:
 | **Mobile Offline Boot** | Fatal red screen crash on device | **Instant 100% offline launch** | Zero Metro server dependency |
 | **Mobile List Performance** | Unbounded `.map()` in `ScrollView` | **Virtualized `FlatList` (`windowSize={5}`)** | 60fps scrolling on low-end devices |
 | **Mobile Production Logs** | Full `console.log` statements in build | **Zero console logs (Babel transform)** | Prevents PII leakage to logcat |
-| **Audio Playback** | Mobile crashed on `window.Audio` | **Native `expo-av` + Web Audio API fallback** | 100% cross-platform parity |
+| **Audio Playback** | Mobile crashed on `window.Audio` | **Native `expo-audio` + Web Audio API fallback** | 100% cross-platform parity |
 | **Security Architecture** | Hardcoded JWTs, cleartext PIN | **Hardware KeyStore AES-256 + CSP Headers** | Zero-trust defense-in-depth |
 | **Brand Identity** | Generic text ₹ symbol / box | **29 official circular emblem assets** | Consistent visual identity |
 
@@ -160,9 +160,9 @@ interface AudioServiceContract {
   - **Procedural Oscillator Fallback**: If network asset fetches fail (e.g. HTTP 404/500 or offline), the service procedurally synthesizes sound waveforms using Web Audio oscillators (`createSynthesizedBuffer`), ensuring audio feedback never fails.
   - Handles browser autoplay policy rejections gracefully without unhandled promise rejections.
 - **Mobile Driver (`mobile/src/services/audio.js`)**:
-  - Uses native `expo-av`.
-  - Configures iOS audio session: `playsInSilentModeIOS: true`.
-  - Configures Android audio mode: `staysActiveInBackground: false` with audio ducking.
+  - Uses native `expo-audio`.
+  - Configures silent-mode playback and audio ducking.
+  - Keeps audio playback out of the background.
   - Registers asset extensions (`mp3`, `wav`, `m4a`, `aac`, `ogg`) in `mobile/metro.config.js`.
   - Audio errors are logged to `getDebugLog()` (bounded at 100 entries) without crashing playback.
 - **Bundled Sound Assets**: Generated authentic 16-bit mono PCM WAV audio files for all 6 sound keys in `public/audio/` and `mobile/assets/audio/`.
@@ -228,7 +228,7 @@ TIER 1: FEATURE COVERAGE (128 tests across 22 test files)
 ========================================================================================
 ✓ tests/tier1-features/branding-assets.test.js                 (5 tests) - Favicons, manifest & touch icons
 ✓ tests/tier1-features/mobile-apk-packaging.test.js           (10 tests) - CI Hermes bundling & APK/AAB packaging
-✓ tests/tier1-features/mobile-audio-engine.test.js             (5 tests) - expo-av native audio driver
+✓ tests/tier1-features/mobile-audio-engine.test.js             (5 tests) - expo-audio native audio driver
 ✓ tests/tier1-features/mobile-error-boundary.test.js           (5 tests) - Bilingual mobile crash boundary
 ✓ tests/tier1-features/mobile-finance.test.js                  (6 tests) - Non-negative repayments & refunds
 ✓ tests/tier1-features/mobile-secure-storage.test.js           (8 tests) - expo-secure-store & salted SHA-256 PINs
@@ -290,7 +290,7 @@ TIER 5: ADVERSARIAL HARDENING (27 tests across 4 test files)
 ========================================================================================
 BASELINE UNIT & SERVICE TESTS (41 tests across 5 files)
 ========================================================================================
-✓ mobile/src/services/audio.test.js                          (9 tests)  - Native expo-av driver & debug log
+✓ mobile/src/services/audio.test.js                          (9 tests)  - Native expo-audio driver & debug log
 ✓ src/components/__tests__/ErrorBoundary.test.jsx            (6 tests)  - Crash render interception
 ✓ src/lib/audioService.test.js                              (10 tests)  - Web Audio API synthesizer
 ✓ src/lib/finance.test.js                                    (6 tests)  - EMI calculation & passbook

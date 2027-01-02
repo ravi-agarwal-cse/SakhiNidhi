@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-vi.mock('expo-av', () => import('../../../tests/mocks/expo-av.mock.js'));
+vi.mock('expo-audio', () => import('../../../tests/mocks/expo-audio.mock.js'));
 
 import audioEngine, {
   play,

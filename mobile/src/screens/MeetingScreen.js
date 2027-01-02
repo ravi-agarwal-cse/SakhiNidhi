@@ -491,10 +491,22 @@ export default function MeetingScreen({ navigation }) {
         onResult: (res) => applyVoiceCommand(res.command)
       });
       if (!result?.ok && result?.fallbackRequired) {
-        Alert.alert(t('voice.stt_unavailable_hint'));
+        Alert.alert(
+          t('voice.mic_error', { defaultValue: 'Microphone is unavailable.' }),
+          result.error || t('voice.stt_unavailable_hint')
+        );
+      } else if (result?.command?.type === 'UNKNOWN') {
+        Alert.alert(t('voice.not_understood', {
+          text: result.transcript || '',
+          defaultValue: 'Could not understand "{{text}}"'
+        }));
       }
-    } catch {
-      Alert.alert(t('voice.mic_error'));
+    } catch (error) {
+      console.error('Meeting voice recognition failed.', error);
+      Alert.alert(
+        t('voice.mic_error', { defaultValue: 'Microphone is unavailable.' }),
+        error?.message || t('voice.stt_unavailable_hint')
+      );
     } finally {
       setListening(false);
     }

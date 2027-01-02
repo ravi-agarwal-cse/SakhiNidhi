@@ -7,6 +7,7 @@ import {
   Platform,
   PanResponder,
   TextInput,
+  KeyboardAvoidingView,
   Modal,
   ScrollView,
   Alert,
@@ -20,6 +21,7 @@ import TouchableOpacity from '../components/InteractiveTouchable';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useTranslation } from 'react-i18next';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getRoleCredentialsSummary,
   setMemberAccessPin,
@@ -467,6 +469,7 @@ function SignaturePadModal({ visible, onClose, onSave, t }) {
 
 export default function CkycScreen() {
   const { t, i18n } = useTranslation();
+  const insets = useSafeAreaInsets();
   const [members, setMembers] = useState([]);
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -867,10 +870,15 @@ export default function CkycScreen() {
         visible={showForm}
         transparent
         animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() => setShowForm(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalHeader}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalHeader, { paddingTop: Math.max(insets.top, 12) + 12 }]}>
             <Text style={styles.modalTitle} numberOfLines={1}>
               {editing ? t('ckyc.member_dossier_title') : t('ckyc.add_member')}
             </Text>
@@ -881,8 +889,13 @@ export default function CkycScreen() {
 
           <ScrollView
             style={styles.modalScroll}
-            contentContainerStyle={styles.modalSheet}
+            contentContainerStyle={[
+              styles.modalSheet,
+              { paddingBottom: Math.max(insets.bottom, 16) + 24 }
+            ]}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            nestedScrollEnabled
           >
             <Text style={styles.sectionTitle}>{t('ckyc.basic_info')}</Text>
             <Field
@@ -1122,7 +1135,7 @@ export default function CkycScreen() {
               )}
             </View>
           </ScrollView>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       <SignaturePadModal
         key={signaturePadVersion}
@@ -1136,10 +1149,15 @@ export default function CkycScreen() {
         visible={showRoleCredModal}
         transparent
         animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() => setShowRoleCredModal(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalHeader}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalHeader, { paddingTop: Math.max(insets.top, 12) + 12 }]}>
             <Text style={styles.modalTitle} numberOfLines={1}>
               {t('ckyc.role_logins', { defaultValue: 'Manage Role Logins' })}
             </Text>
@@ -1149,8 +1167,13 @@ export default function CkycScreen() {
           </View>
           <ScrollView
             style={styles.modalScroll}
-            contentContainerStyle={styles.modalSheet}
+            contentContainerStyle={[
+              styles.modalSheet,
+              { paddingBottom: Math.max(insets.bottom, 16) + 24 }
+            ]}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            nestedScrollEnabled
           >
             {access.canManageTreasurerCredentials ? (
               <View style={styles.roleCredCard}>
@@ -1208,7 +1231,7 @@ export default function CkycScreen() {
               </View>
             ) : null}
           </ScrollView>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -1355,7 +1378,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: { fontSize: 17, fontWeight: '900', color: '#FFFFFF', flex: 1, marginRight: 12 },
   modalScroll: { flex: 1, backgroundColor: '#FFFFFF' },
-  modalSheet: { padding: 20, paddingBottom: 40 },
+  modalSheet: { flexGrow: 1, padding: 20, paddingBottom: 40 },
   sectionTitle: {
     fontSize: 13,
     fontWeight: '900',

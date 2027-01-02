@@ -147,7 +147,7 @@ describe('Tier 1: Mobile five-language UI and voice workflows', () => {
         lang: 'en-IN',
         interimResults: true,
         continuous: false,
-        maxAlternatives: 1
+        maxAlternatives: 3
       });
     });
 
@@ -164,6 +164,33 @@ describe('Tier 1: Mobile five-language UI and voice workflows', () => {
     });
     expect(onResult).toHaveBeenCalledOnce();
     expect(speechListeners.size).toBe(0);
+  });
+
+  it('uses an actionable alternate transcript when the first result is not understood', async () => {
+    const members = [{ id: 7, name: 'Sita Hansda' }];
+    const response = listenForVoiceCommand({
+      lang: 'hi',
+      members,
+      context: 'meeting'
+    });
+
+    await vi.waitFor(() => {
+      expect(ExpoSpeechRecognitionModule.start).toHaveBeenCalled();
+    });
+
+    speechListeners.get('result')({
+      isFinal: true,
+      results: [
+        { transcript: 'अस्पष्ट शब्द', confidence: 0.9 },
+        { transcript: 'सीता 250', confidence: 0.7 }
+      ]
+    });
+
+    await expect(response).resolves.toMatchObject({
+      ok: true,
+      transcript: 'सीता 250',
+      command: { type: 'RECORD_SAVING', amount: 250, member: { id: 7 } }
+    });
   });
 
   it('does not start speech recognition when microphone permission is denied', async () => {

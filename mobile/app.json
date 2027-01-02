@@ -3,16 +3,9 @@
     "name": "SakhiNidhi",
     "slug": "sakhinidhi",
     "version": "1.0.0",
-    "jsEngine": "hermes",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "newArchEnabled": false,
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#165A3E"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "org.sakhinidhi.app"
@@ -21,7 +14,6 @@
       "package": "org.sakhinidhi.app",
       "versionCode": 1,
       "allowBackup": false,
-      "usesCleartextTraffic": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#165A3E"
@@ -40,6 +32,7 @@
         {
           "android": {
             "kotlinVersion": "1.9.25",
+            "usesCleartextTraffic": false,
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
             "buildArchs": [
@@ -55,6 +48,16 @@
           "enableFTS": true
         }
       ],
+      "expo-audio",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#165A3E"
+        }
+      ],
       [
         "expo-image-picker",
         {
@@ -62,6 +65,7 @@
           "cameraPermission": "The app needs camera access to take member CKYC photos."
         }
       ],
+      "./plugins/withAndroidCameraIntentQuery",
       [
         "expo-speech-recognition",
         {

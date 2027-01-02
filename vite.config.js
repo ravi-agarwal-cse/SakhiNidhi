@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => ({
           ['expo-sqlite', './tests/mocks/expo-sqlite.mock.js'],
           ['expo-secure-store', './tests/mocks/expo-secure-store.mock.js'],
           ['expo-file-system', './tests/mocks/expo-file-system.mock.js'],
-          ['expo-av', './tests/mocks/expo-av.mock.js'],
+          ['expo-audio', './tests/mocks/expo-audio.mock.js'],
           ['expo-haptics', './tests/mocks/expo-haptics.mock.js'],
           ['expo-speech', './tests/mocks/expo-speech.mock.js'],
           ['expo-image-picker', './tests/mocks/expo-image-picker.mock.js'],

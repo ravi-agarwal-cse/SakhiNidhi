@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('expo-av', () => import('../mocks/expo-av.mock.js'));
+vi.mock('expo-audio', () => import('../mocks/expo-audio.mock.js'));
 
 import { AudioService, VALID_SOUND_KEYS } from '../../src/lib/audioService.js';
 import * as mobileAudio from '../../mobile/src/services/audio.js';
-import { Audio as ExpoAvAudio } from 'expo-av';
+import * as ExpoAudio from 'expo-audio';
 
 describe('Tier 5 Adversarial: Audio Resilience, Fallback & Error Logging', () => {
   describe('Web Audio Autoplay & Procedural Synthesis Fallbacks', () => {
@@ -87,32 +87,33 @@ describe('Tier 5 Adversarial: Audio Resilience, Fallback & Error Logging', () =>
     });
   });
 
-  describe('Mobile expo-av Failure Handling & Error Logging', () => {
-    it('T5.AU.06 - Native createAsync failure logs error and does not throw', async () => {
-      // Force Sound.createAsync to throw
-      const originalCreate = ExpoAvAudio.Sound.createAsync;
-      ExpoAvAudio.Sound.createAsync = vi.fn().mockRejectedValue(new Error('HardwareAudioCodecError: Device audio session failed'));
+  describe('Mobile expo-audio Failure Handling & Error Logging', () => {
+    it('T5.AU.06 - Native setAudioModeAsync failure is logged as warning without crashing playback', async () => {
+      const setAudioMode = vi.spyOn(ExpoAudio, 'setAudioModeAsync')
+        .mockRejectedValue(new Error('PermissionDenied: Audio focus rejected'));
 
       try {
+        await expect(mobileAudio.preload(['tap'])).resolves.not.toThrow();
+        const logs = mobileAudio.getDebugLog();
+        expect(logs.some(e => e.includes('Configuration failed: PermissionDenied: Audio focus rejected'))).toBe(true);
+      } finally {
+        setAudioMode.mockRestore();
+      }
+    });
+
+    it('T5.AU.07 - Native player creation failure logs error and does not throw', async () => {
+      const createPlayer = vi.spyOn(ExpoAudio, 'createAudioPlayer')
+        .mockImplementation(() => {
+          throw new Error('HardwareAudioCodecError: Device audio session failed');
+        });
+
+      try {
+        await mobileAudio.unloadAll();
         await expect(mobileAudio.play('cash')).resolves.not.toThrow();
         const debugLogs = mobileAudio.getDebugLog();
         expect(debugLogs.some(e => e.includes('Error playing') || e.includes('HardwareAudioCodecError'))).toBe(true);
       } finally {
-        ExpoAvAudio.Sound.createAsync = originalCreate;
-      }
-    });
-
-    it('T5.AU.07 - Native setAudioModeAsync failure is logged as warning without crashing playback', async () => {
-      const originalSetMode = ExpoAvAudio.setAudioModeAsync;
-      ExpoAvAudio.setAudioModeAsync = vi.fn().mockRejectedValue(new Error('PermissionDenied: Audio focus rejected'));
-
-      try {
-        // Preload triggers ensureAudioMode
-        await expect(mobileAudio.preload(['tap'])).resolves.not.toThrow();
-        const logs = mobileAudio.getDebugLog();
-        expect(logs.some(e => e.includes('AudioMode') || e.includes('Warning'))).toBe(true);
-      } finally {
-        ExpoAvAudio.setAudioModeAsync = originalSetMode;
+        createPlayer.mockRestore();
       }
     });
 

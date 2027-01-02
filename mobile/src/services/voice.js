@@ -736,10 +736,17 @@ export async function listenForVoiceCommand({
       };
 
       subscriptions.push(ExpoSpeechRecognitionModule.addListener('result', (event) => {
-        const heardText = event.results
-          ?.map((item) => item?.transcript)
-          .find((text) => typeof text === 'string' && text.trim());
-        if (heardText) latestTranscript = heardText.trim();
+        const candidates = (event.results || [])
+          .filter((item) => typeof item?.transcript === 'string' && item.transcript.trim())
+          .map((item) => ({
+            transcript: item.transcript.trim(),
+            confidence: Number(item.confidence) >= 0 ? Number(item.confidence) : 0,
+            command: parseAppVoiceCommand(item.transcript, { members, context })
+          }))
+          .sort((left, right) => right.confidence - left.confidence);
+        const bestCandidate = candidates.find((item) => item.command.type !== 'UNKNOWN')
+          || candidates[0];
+        if (bestCandidate) latestTranscript = bestCandidate.transcript;
         if (!event?.isFinal) return;
         if (!latestTranscript) {
           fail('empty_transcript');
@@ -782,7 +789,7 @@ export async function listenForVoiceCommand({
           lang: getTtsLocaleForLanguage(lang),
           interimResults: true,
           continuous: false,
-          maxAlternatives: 1,
+          maxAlternatives: 3,
           ...(androidRecognitionServicePackage
             ? { androidRecognitionServicePackage }
             : {})

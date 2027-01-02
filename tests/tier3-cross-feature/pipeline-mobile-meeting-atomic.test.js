@@ -5,7 +5,7 @@ vi.hoisted(() => {
 });
 
 vi.mock('expo-sqlite', () => import('../mocks/expo-sqlite.mock.js'));
-vi.mock('expo-av', () => import('../mocks/expo-av.mock.js'));
+vi.mock('expo-audio', () => import('../mocks/expo-audio.mock.js'));
 
 import {
   disburseLoan,
@@ -15,7 +15,7 @@ import {
 } from '../../mobile/src/services/db.js';
 import { calculateFundBalance } from '../../mobile/src/services/finance.js';
 import { resetMockDatabase } from '../mocks/expo-sqlite.mock.js';
-import { Sound } from '../mocks/expo-av.mock.js';
+import { createAudioPlayer } from '../mocks/expo-audio.mock.js';
 
 describe('Tier 3: Mobile Pipeline — Atomic Meeting Transactions & Cross-Feature Flows', () => {
   let db;
@@ -135,8 +135,8 @@ describe('Tier 3: Mobile Pipeline — Atomic Meeting Transactions & Cross-Featur
         if (soundFails) {
           throw new Error('AudioDriverCrashException');
         }
-        const { sound } = await Sound.createAsync('asset://success.mp3');
-        await sound.playAsync();
+        const player = createAudioPlayer('asset://success.mp3');
+        player.play();
         audioPlayed = true;
       } catch {
         // Fallback: log warning and continue navigation unimpeded
