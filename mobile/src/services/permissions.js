@@ -227,42 +227,8 @@ export async function speakText(text, langOrOptions = {}, maybeOptions = {}) {
   const normalizedLang = normalizeLanguageCode(requestedLang);
 
   try {
-    const preferredLocales = {
-      en: 'en-IN',
-      hi: 'hi-IN',
-      sat: 'sat-IN',
-      ho: 'hoc-IN',
-      unr: 'unr-IN'
-    };
-    const preferredLocale = preferredLocales[normalizedLang] || 'hi-IN';
-    let voices = [];
-
-    try {
-      voices = await Speech.getAvailableVoicesAsync();
-    } catch {
-      voices = [];
-    }
-
-    if (!Array.isArray(voices)) voices = [];
-    const preferredLanguage = preferredLocale.split('-')[0];
-    const preferredVoice = voices.find((voice) =>
-      String(voice.language || '').toLowerCase().replace('_', '-').startsWith(preferredLanguage)
-    );
-    const englishVoice = normalizedLang === 'en'
-      ? voices.find((voice) => String(voice.language || '').toLowerCase().startsWith('en'))
-      : null;
-    const hindiVoice = voices.find((voice) => {
-      const language = String(voice.language || '').toLowerCase();
-      const identifier = String(voice.identifier || '').toLowerCase();
-      return language.startsWith('hi') || language.includes('hin') || identifier.includes('hin');
-    });
-    const selectedVoice = preferredVoice || englishVoice || hindiVoice;
-    const targetLanguage = selectedVoice?.language || (normalizedLang === 'en' ? 'en-IN' : 'hi-IN');
-    const cleanText = sanitizeSpokenText(
-      text,
-      normalizedLang,
-      normalizedLang === 'sat' && Boolean(preferredVoice)
-    );
+    const targetLanguage = getTtsLocaleForLanguage(normalizedLang);
+    const cleanText = sanitizeSpokenText(text, normalizedLang);
     if (!cleanText) return;
 
     await stopSpeaking();
@@ -276,8 +242,8 @@ export async function speakText(text, langOrOptions = {}, maybeOptions = {}) {
 
     Speech.speak(cleanText, {
       language: targetLanguage,
-      pitch: options.pitch || 1.0,
-      rate: options.rate || 0.94,
+      pitch: options.pitch ?? 1.0,
+      rate: options.rate ?? 0.94,
       onStart: options.onStart,
       onDone: options.onDone,
       onStopped: options.onStopped,

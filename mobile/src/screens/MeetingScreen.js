@@ -41,6 +41,7 @@ const AttendanceMemberCard = React.memo(({ item, isPresent, onToggle, labels, la
   const name = localizeText(item.name, language);
   return (
     <TouchableOpacity
+      accessibilityLabel={name}
       activeOpacity={0.8}
       onPress={() => onToggle(item.id)}
       style={[styles.memberCard, isPresent ? styles.presentCard : styles.absentCard]}

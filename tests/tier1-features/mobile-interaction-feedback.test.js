@@ -8,6 +8,10 @@ describe('Mobile button speech labels', () => {
     expect(getInteractionSpeechLabel('Save member', 'Other text', 'Action')).toBe('Save member');
   });
 
+  it('speaks the full member name instead of avatar initials', () => {
+    expect(getInteractionSpeechLabel('Ravi Kumar', 'Ra', 'Action')).toBe('Ravi Kumar');
+  });
+
   it('reads the primary text label without announcing icon names or extra card details', () => {
     const children = [
       { type: function Icon() {}, props: { name: 'mic' } },

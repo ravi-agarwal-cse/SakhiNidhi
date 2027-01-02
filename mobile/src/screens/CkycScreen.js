@@ -235,7 +235,12 @@ const CkycMemberItem = React.memo(({ item, onEdit, t, language, mode = 'privileg
   }
 
   return (
-    <TouchableOpacity activeOpacity={0.85} style={styles.memberCard} onPress={() => onEdit(item)}>
+    <TouchableOpacity
+      accessibilityLabel={name}
+      activeOpacity={0.85}
+      style={styles.memberCard}
+      onPress={() => onEdit(item)}
+    >
       <View style={styles.cardTop}>
         <View style={styles.memberLeft}>
           <View style={[styles.avatar, { backgroundColor: item.avatar_color || '#165A3E' }]}>
