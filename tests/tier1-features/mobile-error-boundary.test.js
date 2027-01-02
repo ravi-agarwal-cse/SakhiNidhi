@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { GlobalErrorBoundary } from '../../mobile/src/components/GlobalErrorBoundary.js';
+import { describe, it, expect, vi } from 'vitest';
+import { GlobalErrorBoundary, setupGlobalErrorHandler } from '../../mobile/src/components/GlobalErrorBoundary.js';
 
 describe('Tier 1: Mobile GlobalErrorBoundary Component & Error Recovery Contract', () => {
   it('T1.EB.01 - Clean passthrough for normal components when no error is thrown', () => {
@@ -46,5 +46,30 @@ describe('Tier 1: Mobile GlobalErrorBoundary Component & Error Recovery Contract
     const error = new Error('Diagnostic Stack Failure');
     const errorInfo = { componentStack: 'at MeetingScreen' };
     expect(() => instance.componentDidCatch(error, errorInfo)).not.toThrow();
+  });
+
+  it('forwards fatal runtime errors to React Native default handling', () => {
+    const previousErrorUtils = globalThis.ErrorUtils;
+    const originalHandler = vi.fn();
+    const errorUtils = {
+      getGlobalHandler: () => originalHandler,
+      setGlobalHandler: vi.fn((handler) => {
+        errorUtils.handler = handler;
+      })
+    };
+
+    try {
+      globalThis.ErrorUtils = errorUtils;
+      setupGlobalErrorHandler();
+      const error = new Error('Fatal startup error');
+      errorUtils.handler(error, true);
+      expect(originalHandler).toHaveBeenCalledWith(error, true);
+    } finally {
+      if (previousErrorUtils === undefined) {
+        delete globalThis.ErrorUtils;
+      } else {
+        globalThis.ErrorUtils = previousErrorUtils;
+      }
+    }
   });
 });

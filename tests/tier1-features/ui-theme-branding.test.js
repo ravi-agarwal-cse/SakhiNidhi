@@ -125,7 +125,10 @@ describe('Tier 1: UI/UX Theme & Branding Comprehensive Verification', () => {
     const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
 
     expect(appJson.expo.icon).toBe('./assets/icon.png');
-    expect(appJson.expo.splash.backgroundColor).toBe('#165A3E');
+    const splashPlugin = appJson.expo.plugins.find(
+      (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-splash-screen'
+    );
+    expect(splashPlugin?.[1].backgroundColor).toBe('#165A3E');
     expect(appJson.expo.ios).toBeDefined();
     expect(appJson.expo.ios.bundleIdentifier).toBe('org.sakhinidhi.app');
     expect(appJson.expo.android.package).toBe('org.sakhinidhi.app');

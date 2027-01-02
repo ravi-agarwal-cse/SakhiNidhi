@@ -5,8 +5,8 @@ import TouchableOpacity from './InteractiveTouchable';
 import { colors as COLORS } from '../theme/colors';
 
 /**
- * Configure global unhandled JS exception handler to prevent native crash exits.
- * Intercepts uncaught runtime errors and forwards to Metro RedBox in __DEV__.
+ * Configure global unhandled JS exception handler and preserve React Native's
+ * default fatal-error reporting.
  */
 export function setupGlobalErrorHandler() {
   const errorUtils = globalThis.ErrorUtils || (typeof global !== 'undefined' ? global.ErrorUtils : null);
@@ -20,7 +20,7 @@ export function setupGlobalErrorHandler() {
         isFatal
       });
 
-      if (typeof __DEV__ !== 'undefined' && __DEV__ && originalHandler) {
+      if (originalHandler) {
         originalHandler(error, isFatal);
       }
     });

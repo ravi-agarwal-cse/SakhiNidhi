@@ -59,10 +59,10 @@ describe('Tier 1: Mobile APK & AAB Packaging & Release Resolution', () => {
     // R8 minification enabled in release
     expect(content).toContain('android.enableMinifyInReleaseBuilds=true');
 
-    // Kotlin 1.9.25 configuration
-    expect(content).toContain('android.kotlinVersion=1.9.25');
-    expect(content).toContain('kotlinVersion=1.9.25');
-    expect(content).toContain('compose.suppressKotlinVersionCompatibilityCheck=true');
+    // Let Expo SDK choose its supported Kotlin version.
+    expect(content).not.toContain('android.kotlinVersion=');
+    expect(content).not.toContain('-PkotlinVersion=');
+    expect(content).not.toContain('compose.suppressKotlinVersionCompatibilityCheck');
   });
 
   it('TC16.5 - Google Play Store AAB packaging step is configured', () => {
@@ -103,9 +103,9 @@ describe('Tier 1: Mobile APK & AAB Packaging & Release Resolution', () => {
     expect(fs.existsSync(appJsonPath)).toBe(true);
     const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
 
-    expect(appJson.expo.jsEngine).toBe('hermes');
+    expect(appJson.expo.jsEngine).toBeUndefined();
+    expect(fs.readFileSync(workflowPath, 'utf8')).toContain('hermesEnabled=true');
     expect(appJson.expo.android.allowBackup).toBe(false);
-    expect(appJson.expo.android.usesCleartextTraffic).toBe(false);
 
     const buildPropsPlugin = appJson.expo.plugins.find(
       p => Array.isArray(p) && p[0] === 'expo-build-properties'
@@ -113,8 +113,14 @@ describe('Tier 1: Mobile APK & AAB Packaging & Release Resolution', () => {
     expect(buildPropsPlugin).toBeDefined();
     expect(buildPropsPlugin[1].android.enableProguardInReleaseBuilds).toBe(true);
     expect(buildPropsPlugin[1].android.enableShrinkResourcesInReleaseBuilds).toBe(true);
-    expect(buildPropsPlugin[1].android.kotlinVersion).toBe('1.9.25');
+    expect(buildPropsPlugin[1].android.usesCleartextTraffic).toBe(false);
+    expect(buildPropsPlugin[1].android.kotlinVersion).toBeUndefined();
     expect(buildPropsPlugin[1].android.buildArchs).toEqual(['arm64-v8a', 'armeabi-v7a']);
+
+    const splashPlugin = appJson.expo.plugins.find(
+      p => Array.isArray(p) && p[0] === 'expo-splash-screen'
+    );
+    expect(splashPlugin?.[1].backgroundColor).toBe('#165A3E');
   });
 
   it('TC16.8 - Offline bundle archive verification algorithm using AdmZip handles valid and invalid archives', () => {

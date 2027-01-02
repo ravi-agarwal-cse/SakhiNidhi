@@ -52,7 +52,9 @@ describe('Tier 1: Performance, Code Splitting & Animation Contracts', () => {
     const appJsonPath = path.resolve(__dirname, '../../mobile/app.json');
     const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf-8'));
 
-    expect(appJson.expo.jsEngine).toBe('hermes');
+    expect(appJson.expo.jsEngine).toBeUndefined();
+    expect(fs.readFileSync(path.resolve(__dirname, '../../.github/workflows/build-apk.yml'), 'utf-8'))
+      .toContain('hermesEnabled=true');
     const buildPropsPlugin = appJson.expo.plugins.find(
       (p) => Array.isArray(p) && p[0] === 'expo-build-properties'
     );
